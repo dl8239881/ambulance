@@ -16,4 +16,10 @@ enum AudioMix {
             configured = false
         }
     }
+
+    static func resumeAfterInterruption() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
+    }
 }

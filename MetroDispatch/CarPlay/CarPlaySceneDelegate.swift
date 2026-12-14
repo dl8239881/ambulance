@@ -22,14 +22,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let hash = "\(board.pending.count)|\(board.top.title)|\(board.units.map(\.status).joined(separator: ","))"
         guard hash != lastHash || lastHash.isEmpty else { return }
         lastHash = hash
-        let mapTemplate = CPMapTemplate()
-        mapTemplate.tabTitle = "Map"
-        mapTemplate.tabImage = UIImage(systemName: "map.fill")
-        let styleButton = CPMapButton { _ in
-            GameStore.shared.cycleMapStyle()
-        }
-        styleButton.image = UIImage(systemName: "square.stack.3d.up.fill")
-        mapTemplate.mapButtons = [styleButton]
         let calls = CPListTemplate(title: "Incidents", sections: [CPListSection(items: callItems(board))])
         calls.tabTitle = "Incidents"
         calls.tabImage = UIImage(systemName: "staroflife.fill")
@@ -39,7 +31,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let radio = CPListTemplate(title: "Radio", sections: [CPListSection(items: radioItems())])
         radio.tabTitle = "Radio"
         radio.tabImage = UIImage(systemName: "antenna.radiowaves.left.and.right")
-        let tabs = CPTabBarTemplate(templates: [mapTemplate, calls, units, radio])
+        let tabs = CPTabBarTemplate(templates: [calls, units, radio])
         interfaceController.setRootTemplate(tabs, animated: true, completion: nil)
     }
 

@@ -6,6 +6,7 @@ struct RootView: View {
 
     var body: some View {
         let _ = game.revision
+        let _ = applyTheme(game.themeIndex)
         ZStack(alignment: .bottom) {
             ConsoleColor.bg.ignoresSafeArea()
             if game.carMode, game.state.place != nil {
@@ -31,5 +32,16 @@ struct RootView: View {
         .sheet(isPresented: Binding(get: { game.detailOpen }, set: { game.detailOpen = $0 })) {
             IncidentDetailSheet(callId: game.selectedCallId ?? "").environmentObject(game)
         }
+        .sheet(isPresented: Binding(get: { game.fundingOpen }, set: { game.fundingOpen = $0 })) {
+            FundingReportSheet().environmentObject(game)
+        }
+        .sheet(isPresented: Binding(get: { game.state.handoverDue }, set: { game.state.handoverDue = $0 })) {
+            HandoverSheet().environmentObject(game)
+        }
     }
+}
+
+private func applyTheme(_ index: Int) -> Int {
+    ThemeStore.index = index
+    return index
 }

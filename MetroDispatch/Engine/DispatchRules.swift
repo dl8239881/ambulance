@@ -107,8 +107,9 @@ struct FundingResult: Equatable {
 
 enum FundingCycle {
     /// Later grants are one compressed watch, labelled as the fortnightly health payment.
-    static let watch: Double = 4 * 3600
-    static let firstWatch: Double = 90 * 60
+    /// Two in-game days. At 8× that is about six real hours, so the grant does not arrive every half hour.
+    static let watch: Double = 2 * 24 * 3600
+    static let firstWatch: Double = 2 * 24 * 3600
     static let baseGrant = 500_000.0
 
     static func settle(_ input: FundingInput) -> FundingResult {

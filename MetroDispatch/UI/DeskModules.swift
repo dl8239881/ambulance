@@ -14,7 +14,7 @@ struct StaffScreen: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(person.name).font(.system(size: 16, weight: .semibold))
-                            Text("Skill \(Int(person.skill)) · \(person.trait)")
+                            Text("Skill \(Int(person.skill)) · fatigue \(Int(person.fatigue)) · \(person.trait)")
                                 .font(.system(size: 12))
                                 .foregroundColor(ConsoleColor.muted)
                         }
@@ -48,6 +48,250 @@ struct StaffScreen: View {
         }
         .background(ConsoleColor.bg.ignoresSafeArea())
         .navigationTitle("Staff")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct CallQueueStrip: View {
+    @EnvironmentObject private var game: GameStore
+
+    var body: some View {
+        let queue = game.state.queue.reversed()
+        if queue.isEmpty {
+            EmptyView()
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(queue)) { call in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(call.type).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                            Text(call.address).font(.system(size: 11)).foregroundColor(ConsoleColor.muted).lineLimit(1)
+                            Button("Answer") {
+                                game.answerCall(id: call.id, type: call.type, priority: call.priority, emergency: ClinicalRules.needsPolice(type: call.type), address: call.address)
+                            }
+                            .font(.system(size: 12, weight: .bold))
+                        }
+                        .padding(10)
+                        .frame(width: 180, alignment: .leading)
+                        .commandCard()
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
+struct FundingReportSheet: View {
+    @EnvironmentObject private var game: GameStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let report = game.latestReport {
+                        Text(report.note).foregroundColor(ConsoleColor.muted)
+                        ForEach(report.lines, id: \.label) { line in
+                            HStack {
+                                Text(line.label)
+                                Spacer()
+                                Text(GameClock.money(line.amount)).foregroundColor(line.amount < 0 ? ConsoleColor.danger : ConsoleColor.ok)
+                            }
+                        }
+                        Text("Total \(GameClock.money(report.total))").font(.system(size: 18, weight: .bold))
+                    } else {
+                        Text("The next WA Health grant is \(game.fundingCountdown).").foregroundColor(ConsoleColor.muted)
+                    }
+                }
+                .padding(16)
+            }
+            .background(ConsoleColor.bg)
+            .navigationTitle("Funding")
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
+struct HandoverSheet: View {
+    @EnvironmentObject private var game: GameStore
+
+    var body: some View {
+        let items = HandoverRules.checklist(
+            openIncidents: game.state.incidents.filter { $0.status.isOpen }.count,
+            monitored: game.state.monitors.filter(\.active).count,
+            coronerOpen: game.state.coronerCases.filter { $0.status != "closed" }.count,
+            unitsCommitted: game.state.vehicles.filter { $0.status.committed }.count
+        )
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Shift handover").font(.system(size: 28, weight: .bold))
+                if items.isEmpty {
+                    Text("The board is clear.").foregroundColor(ConsoleColor.muted)
+                }
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    Text(item.title).padding(12).commandCard()
+                }
+                Button("Complete handover") { game.completeHandover() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ConsoleColor.amber)
+                Spacer()
+            }
+            .padding(16)
+            .background(ConsoleColor.bg)
+        }
+    }
+}
+
+struct ManagerScreen: View {
+    @EnvironmentObject private var game: GameStore
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Operations manager").font(.system(size: 28, weight: .bold))
+                if let manager = game.state.manager, manager.hired {
+                    Text("\(manager.name) · \(manager.style) · \(GameClock.money(manager.salary))/fortnight · fatigue \(Int(manager.fatigue))")
+                    if game.state.managerMode {
+                        Button("Take control") { game.takeControl() }.buttonStyle(.borderedProminent).tint(ConsoleColor.amber)
+                    } else {
+                        Button("Manager mode") { game.enableManagerMode() }.buttonStyle(.bordered)
+                    }
+                } else {
+                    ForEach(["Conservative", "Balanced", "Aggressive"], id: \.self) { style in
+                        Button("Hire \(style)") { game.hireManager(style: style) }.buttonStyle(.bordered)
+                    }
+                }
+                Text("Approvals").font(.system(size: 16, weight: .bold))
+                if game.state.approvals.isEmpty { Text("None waiting.").foregroundColor(ConsoleColor.muted) }
+                ForEach(game.state.approvals) { item in
+                    VStack(alignment: .leading) {
+                        Text(item.title).font(.system(size: 15, weight: .semibold))
+                        Text(item.detail).font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
+                        HStack {
+                            Button("Approve") { game.decideApproval(item.id, allow: true) }
+                            Button("Decline") { game.decideApproval(item.id, allow: false) }
+                        }
+                    }
+                    .padding(12)
+                    .commandCard()
+                }
+                Text("Decisions").font(.system(size: 16, weight: .bold))
+                ForEach(game.state.managerFeed) { note in
+                    Text(note.text).font(.system(size: 13)).foregroundColor(ConsoleColor.muted)
+                }
+            }
+            .padding(16)
+        }
+        .background(ConsoleColor.bg.ignoresSafeArea())
+        .navigationTitle("Manager")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct RosterScreen: View {
+    @EnvironmentObject private var game: GameStore
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Roster").font(.system(size: 28, weight: .bold))
+                Text("Cover order: \(RosterRules.coverOrder().joined(separator: " → "))")
+                    .font(.system(size: 13))
+                    .foregroundColor(ConsoleColor.muted)
+                ForEach(game.state.crew.filter(\.hired)) { person in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(person.name).font(.system(size: 16, weight: .semibold))
+                        Text("\(person.role.rawValue) · fatigue \(Int(person.fatigue))\(person.sick ? " · sick" : "")\(person.onLeave ? " · leave" : "")\(person.overtime ? " · overtime" : "")\(person.onDuty ? " · on duty" : " · off")")
+                            .font(.system(size: 12))
+                            .foregroundColor(ConsoleColor.muted)
+                        Text("Leave annual \(Int(person.leaveAnnual)) · sick \(Int(person.leaveSick))")
+                            .font(.system(size: 12))
+                            .foregroundColor(ConsoleColor.muted)
+                        HStack {
+                            Button("Approve leave") { game.setLeave(person.id, approve: true) }
+                            Button("Deny") { game.setLeave(person.id, approve: false) }
+                        }
+                        .font(.system(size: 12, weight: .bold))
+                    }
+                    .padding(12)
+                    .commandCard()
+                }
+                Text("Applicants").font(.system(size: 16, weight: .bold))
+                ForEach(game.state.applicants) { person in
+                    HStack {
+                        Text("\(person.name) · \(person.role.rawValue)")
+                        Spacer()
+                        Button("Hire") { game.hire(person.id) }.font(.system(size: 12, weight: .bold))
+                    }
+                    .padding(12)
+                    .commandCard()
+                }
+                Text("Nurses").font(.system(size: 16, weight: .bold))
+                ForEach(game.state.nurses) { nurse in
+                    Text("\(nurse.name) · \(nurse.role) · fatigue \(Int(nurse.fatigue))").font(.system(size: 14))
+                }
+                ForEach(game.state.nurseApplicants) { nurse in
+                    HStack {
+                        Text("\(nurse.name) · \(nurse.role)")
+                        Spacer()
+                        Button("Hire") { game.hireNurse(nurse.id) }
+                    }
+                }
+                Text("Travel").font(.system(size: 16, weight: .bold))
+                ForEach(game.state.secondments) { trip in
+                    Text("\(trip.personName) · \(trip.phase) · \(trip.destination)").font(.system(size: 13))
+                }
+                if let person = game.state.crew.first(where: \.hired) {
+                    Button("Send \(person.name) to Royal Perth") { game.startSecondment(personId: person.id, destination: "Royal Perth") }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .padding(16)
+        }
+        .background(ConsoleColor.bg.ignoresSafeArea())
+        .navigationTitle("Roster")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct MonitorScreen: View {
+    @EnvironmentObject private var game: GameStore
+    @State private var name = ""
+    @State private var consent = false
+    @State private var legal = false
+    @State private var note = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Post-discharge monitoring").font(.system(size: 28, weight: .bold))
+                TextField("Patient", text: $name).textFieldStyle(.roundedBorder)
+                Toggle("Consent", isOn: $consent)
+                Toggle("Legal order", isOn: $legal)
+                Button("Start monitoring") {
+                    note = game.startMonitor(name: name.isEmpty ? "Patient" : name, consent: consent, legalOrder: legal) ?? "Monitoring started."
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(ConsoleColor.amber)
+                if !note.isEmpty { Text(note).foregroundColor(ConsoleColor.amber) }
+                ForEach(game.state.monitors) { item in
+                    VStack(alignment: .leading) {
+                        Text("\(item.patientName) · \(item.active ? "Active" : "Ended")").font(.system(size: 16, weight: .semibold))
+                        Text(item.note).font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
+                        if item.active {
+                            Button("Withdraw consent") { game.withdrawMonitor(item.id) }
+                        }
+                    }
+                    .padding(12)
+                    .commandCard()
+                }
+            }
+            .padding(16)
+        }
+        .background(ConsoleColor.bg.ignoresSafeArea())
+        .navigationTitle("Monitoring")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -190,8 +434,12 @@ struct CoronerScreen: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(ConsoleColor.muted)
                         }
-                        if !item.manual {
-                            Button("Take over") { game.takeOverCoronerCase(item.id) }
+                        HStack {
+                            if !item.manual {
+                                Button("Take over") { game.takeOverCoronerCase(item.id) }
+                                    .font(.system(size: 12, weight: .bold))
+                            }
+                            Button("Advance") { game.advanceCoroner(item.id) }
                                 .font(.system(size: 12, weight: .bold))
                         }
                     }

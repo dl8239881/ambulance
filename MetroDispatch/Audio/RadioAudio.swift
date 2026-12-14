@@ -48,6 +48,11 @@ final class RadioAudio {
                 self?.player.stop()
                 self?.engine.stop()
             }
+            if raw == AVAudioSession.InterruptionType.ended.rawValue {
+                AudioMix.resumeAfterInterruption()
+                self?.ready = false
+                self?.prepare()
+            }
         })
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             self?.ready = false

@@ -22,6 +22,8 @@ extension GameStore {
         state.periodAnswered += 1
         var call = makeIncident(from: queued, type: type, priority: priority, emergency: emergency, address: address, wait: wait)
         call.patientCount = queued.patientCount
+        call.suicidal = ClinicalRules.needsPolice(type: type) && type.lowercased().contains("suicid")
+        call.violent = ClinicalRules.needsPolice(type: type) && !call.suicidal
         state.incidents.insert(call, at: 0)
         radio("DISPATCH \(call.number) answered. \(EMSCopy.priorityName(priority, emergency: emergency)). \(call.address).", kind: "tx")
         if present && soundOn && alertSounds { RadioAudio.shared.alert(priority: priority) }
@@ -44,7 +46,7 @@ extension GameStore {
             return
         }
         state.incidents[cIndex].supportUnitIds.append(unitId)
-        state.vehicles[uIndex].incidentId = call.id
+        state.vehicles[uIndex].supportIncidentId = call.id
         state.vehicles[uIndex].code = call.priority.rawValue <= 2 ? 1 : 2
         radio("DISPATCH \(state.vehicles[uIndex].callsign) assigned in support of \(call.number).", kind: "tx")
         radio("\(state.vehicles[uIndex].callsign) responding.", kind: "rx")
@@ -54,6 +56,13 @@ extension GameStore {
 
     func overrideStatus(unit id: String, to status: UnitStatus) {
         guard let index = vehicleIndex(id) else { return }
+        if let incidentId = state.vehicles[index].incidentId,
+           let call = state.incidents.first(where: { $0.id == incidentId }),
+           call.deceased || call.reportableDeath == true {
+            radio("DISPATCH \(state.vehicles[index].callsign) stays with the deceased patient.", kind: "sys")
+            poke()
+            return
+        }
         let unit = state.vehicles[index]
         switch status {
         case .available:
@@ -80,6 +89,22 @@ extension GameStore {
     func divert(unit id: String, hospitalId: String) {
         guard let index = vehicleIndex(id),
               let hospital = state.hospitals.first(where: { $0.id == hospitalId }) else { return }
+        guard state.vehicles[index].status == .transporting || state.vehicles[index].status == .athospital else {
+            radio("DISPATCH divert is only used during transport.", kind: "sys")
+            poke()
+            return
+        }
+        if hospital.diversion || hospital.occupied >= hospital.beds {
+            radio("DISPATCH \(hospital.name) is not accepting.", kind: "sys")
+            poke()
+            return
+        }
+        if let incidentId = state.vehicles[index].incidentId,
+           let call = state.incidents.first(where: { $0.id == incidentId }), call.deceased {
+            radio("DISPATCH a deceased patient is not diverted to an emergency department.", kind: "sys")
+            poke()
+            return
+        }
         if let incidentId = state.vehicles[index].incidentId,
            let cIndex = state.incidents.firstIndex(where: { $0.id == incidentId }) {
             state.incidents[cIndex].hospitalId = hospital.id
@@ -251,7 +276,7 @@ extension GameStore {
             let working = StaffingRules.onShift(nightShift: state.dispatchers[index].nightShift, hour: hour)
             state.dispatchers[index].onDuty = working && state.dispatchers[index].fatigue < 92
             if state.dispatchers[index].onDuty {
-                state.dispatchers[index].fatigue = min(100, state.dispatchers[index].fatigue + 0.35)
+                state.dispatchers[index].fatigue = min(100, state.dispatchers[index].fatigue + 0.03)
             } else {
                 state.dispatchers[index].fatigue = max(0, state.dispatchers[index].fatigue - 0.5)
             }
@@ -260,7 +285,7 @@ extension GameStore {
         for person in duty where !state.queue.isEmpty {
             let share = StaffingRules.autoShare(skill: person.skill, fatigue: person.fatigue, accuracy: person.accuracy)
             guard Double.random(in: 0...1) < share * 0.55 else { continue }
-            guard let queued = state.queue.first else { continue }
+            guard let queued = state.queue.last else { continue }
             var priority = queued.priority
             if Double.random(in: 0...1) < StaffingRules.mistakeChance(accuracy: person.accuracy, fatigue: person.fatigue),
                let shifted = Priority(rawValue: min(4, priority.rawValue + 1)) {
@@ -342,6 +367,7 @@ extension GameStore {
         state.periodDropped = 0
         state.periodCoronerGood = 0
         state.periodCoronerMiss = 0
+        state.spendThisFortnight = 0
         state.nextFundingAt = state.simSeconds + FundingCycle.watch
         radio("DISPATCH WA Health grant \(GameClock.money(result.total)). \(result.note)", kind: "tx")
         publishBoard(force: true)
@@ -349,9 +375,6 @@ extension GameStore {
 
     func stepUpkeep() {
         guard state.nextUpkeepAt > 0, state.simSeconds >= state.nextUpkeepAt else { return }
-        let cost = BudgetRules.upkeep(stations: state.stations.count)
-        postLedger("Station upkeep", -cost)
-        state.kpis.maintenance += cost
         state.nextUpkeepAt = state.simSeconds + 3600
     }
 
@@ -368,8 +391,27 @@ extension GameStore {
         state.nextApplicantAt = state.simSeconds + 2 * 3600
         state.nextUpkeepAt = state.simSeconds + 3600
         state.midwestOpen = false
-        state.coronerApplicants = (0..<3).map { index in
+        var coroners = (0..<3).map { index in
             CoronerDrafts.make(id: uid("cor"), name: Catalog.personName(), index: index, hired: false)
+        }
+        coroners[0].hired = true
+        coroners[0].onDuty = true
+        state.coronerStaff = [coroners.removeFirst()]
+        state.coronerApplicants = coroners
+        state.nurseApplicants = (0..<3).map { index in
+            Nurse(
+                id: uid("nurse"),
+                name: Catalog.personName(),
+                role: index == 0 ? "ED" : "Triage",
+                skill: 60 + Double(index * 8),
+                salary: 42,
+                fatigue: 0,
+                hired: false,
+                onDuty: false,
+                nightShift: false,
+                hospitalId: nil,
+                sick: false
+            )
         }
     }
 
@@ -380,6 +422,10 @@ extension GameStore {
     }
 
     func recordOutcome(at index: Int) {
+        if state.incidents[index].deceased {
+            state.incidents[index].outcome = "deceased"
+            return
+        }
         let skill = averageSkill(for: state.incidents[index].unitId)
         let response = state.incidents[index].responseMinutes ?? state.incidents[index].priority.targetMinutes + 10
         let grade = OutcomeScorer.grade(
@@ -461,6 +507,7 @@ extension GameStore {
 
     func confirmLifeExtinct(_ id: String) {
         guard let index = state.incidents.firstIndex(where: { $0.id == id }) else { return }
+        if state.incidents[index].lifeExtinctAt != nil { return }
         guard state.incidents[index].deathSuspected || state.incidents[index].type.lowercased().contains("cardiac") || state.incidents[index].type.lowercased().contains("palliative") else { return }
         let failed = state.incidents[index].type.lowercased().contains("cardiac")
         let facts = CoronerRules.facts(callType: state.incidents[index].type, resuscitationFailed: failed)
@@ -553,17 +600,21 @@ extension GameStore {
             let working = StaffingRules.onShift(nightShift: state.coronerStaff[index].nightShift, hour: hour)
             state.coronerStaff[index].onDuty = working && state.coronerStaff[index].fatigue < 90
             if state.coronerStaff[index].onDuty {
-                state.coronerStaff[index].fatigue = min(100, state.coronerStaff[index].fatigue + 0.25)
+                state.coronerStaff[index].fatigue = min(100, state.coronerStaff[index].fatigue + 0.03)
             } else {
                 state.coronerStaff[index].fatigue = max(0, state.coronerStaff[index].fatigue - 0.4)
             }
         }
         for index in state.coronerCases.indices {
-            guard !state.coronerCases[index].manual, state.coronerCases[index].status != "closed" else { continue }
+            guard state.coronerCases[index].status != "closed" else { continue }
             guard state.simSeconds >= state.coronerCases[index].nextStepAt else { continue }
-            guard let handlerId = state.coronerCases[index].handlerId,
-                  let staff = state.coronerStaff.first(where: { $0.id == handlerId && $0.onDuty }) else { continue }
-            let profile = CoronerStaffProfile(skill: staff.skill, speed: staff.speed, accuracy: staff.accuracy, liaison: staff.liaison)
+            let staff = state.coronerStaff.first { $0.id == state.coronerCases[index].handlerId && $0.onDuty }
+            let profile = CoronerStaffProfile(
+                skill: staff?.skill ?? 60,
+                speed: staff?.speed ?? 55,
+                accuracy: staff?.accuracy ?? 70,
+                liaison: staff?.liaison ?? false
+            )
             let result = CoronerAutomation.advance(status: state.coronerCases[index].status, roll: Double.random(in: 0...1), staff: profile)
             state.coronerCases[index].status = result.status
             if result.skippedNotify { state.coronerCases[index].skippedNotify = true }
@@ -571,9 +622,9 @@ extension GameStore {
                 state.periodCoronerMiss += 1
                 postLedger("Coronial compliance", -400)
             }
-            appendCoroner(&state.coronerCases[index], step: result.status, actor: staff.name)
-            radio("DISPATCH \(state.coronerCases[index].number). \(CoronerStep.title(result.status)). \(staff.name).", kind: "tx")
-            state.coronerCases[index].nextStepAt = state.simSeconds + CoronerAutomation.delay(for: result.status, speed: staff.speed)
+            appendCoroner(&state.coronerCases[index], step: result.status, actor: staff?.name ?? "Dispatch")
+            radio("DISPATCH \(state.coronerCases[index].number). \(CoronerStep.title(result.status)). \(staff?.name ?? "Dispatch").", kind: "tx")
+            state.coronerCases[index].nextStepAt = state.simSeconds + CoronerAutomation.delay(for: result.status, speed: staff?.speed ?? 55)
             if result.releaseCrew || result.status == "conveyed" {
                 releaseCrew(fromIncident: state.coronerCases[index].incidentId)
                 state.coronerCases[index].crewReleased = true
@@ -641,18 +692,34 @@ extension GameStore {
         beginReturn(index, uIndex, transported: false)
     }
 
-    func rampHold(for hospitalId: String?) -> Double {
-        let nursesOn = state.nurses.filter { $0.hired && $0.onDuty && ($0.hospitalId == hospitalId || $0.hospitalId == nil) }.count
-        if nursesOn == 0 { return 180 }
-        if nursesOn == 1 { return 90 }
-        return 40
-    }
-
     func stepRoster() {
         let hour = Int(state.simSeconds / 3600) % 24
         let boundary = ShiftClock.crossedBoundary(from: state.lastShiftHour, to: hour)
         state.lastShiftHour = hour
         if boundary { state.handoverDue = true }
+        let winter = (11...12).contains(hour) == false && ((hour + Int(state.simSeconds / 86400)) % 4 == 0)
+        for index in state.crew.indices where state.crew[index].hired && !state.crew[index].onLeave {
+            if !state.crew[index].sick, Double.random(in: 0...1) < RosterRules.sickChance(fatigue: state.crew[index].fatigue, winter: winter) * 0.02 {
+                state.crew[index].sick = true
+                state.crew[index].onDuty = false
+                state.crew[index].leaveSick = max(0, state.crew[index].leaveSick - 1)
+                if let unitId = state.crew[index].unitId {
+                    state.crew[index].unitId = nil
+                    ensureCrew(for: unitId)
+                }
+                radio("DISPATCH \(state.crew[index].name) called in sick. Cover: \(RosterRules.coverOrder().joined(separator: ", ")).", kind: "sys")
+            }
+            if boundary { state.crew[index].leaveAnnual += 0.15 }
+        }
+        for index in state.incidents.indices where state.incidents[index].status == .pending {
+            let wait = state.simSeconds - state.incidents[index].openedAt
+            guard wait > 8 * 60, state.incidents[index].priority != .p1,
+                  let higher = Priority(rawValue: state.incidents[index].priority.rawValue - 1) else { continue }
+            state.incidents[index].priority = higher
+            radio("DISPATCH \(state.incidents[index].number) escalated to \(higher.short).", kind: "tx")
+        }
+        stepManager()
+        stepClinical()
     }
 
     func stepTravel() {
@@ -674,7 +741,10 @@ extension GameStore {
 
     func buyQuotedVehicle(kind: VehicleClass, chassis: ChassisMake, fit: FitTier, used: Bool, finance: Bool) -> String? {
         let quote = EconomyRules.quote(kind: kind, chassis: chassis, fit: fit, used: used)
-        guard EconomyRules.affordable(cash: state.money, upfront: quote.price, finance: finance) else { return "Not enough in the operating budget." }
+        let owed = EconomyRules.outstanding(payments: state.loans.map { (payment: $0.payment, remaining: $0.remaining) })
+        guard EconomyRules.affordable(cash: state.money, upfront: quote.price, finance: finance, financedOutstanding: owed) else {
+            return finance ? "Finance is capped at twice the fortnightly grant." : "Not enough in the operating budget."
+        }
         if finance {
             state.loans.append(FinanceContract(id: uid("loan"), label: "\(kind.title) finance", payment: EconomyRules.repayment(principal: quote.price), remaining: 8))
         } else {
@@ -702,8 +772,18 @@ extension GameStore {
             speedKmh: 0,
             holdUntil: 0,
             mealQueued: false,
-            routeToken: 0
+            routeToken: 0,
+            vehicleClass: kind.rawValue,
+            chassis: chassis.rawValue,
+            fitTier: fit.rawValue,
+            reliability: quote.reliability,
+            litresPer100: quote.litresPer100,
+            topKmh: quote.topKmh,
+            outcomeBonus: quote.outcomeBonus,
+            supportIncidentId: nil,
+            usedVehicle: used
         ))
+        if let id = state.vehicles.last?.id { ensureCrew(for: id) }
         return nil
     }
 
@@ -717,8 +797,231 @@ extension GameStore {
         state.stations.append(Station(
             id: uid("st"),
             name: kind.title,
-            coordinate: .init(latitude: base.latitude + shift, longitude: base.longitude + (remote ? 0.4 : 0.01))
+            coordinate: .init(latitude: base.latitude + shift, longitude: base.longitude + (remote ? 0.4 : 0.01)),
+            bays: max(1, quote.bays),
+            turnoutBonus: quote.turnoutBonus,
+            maintenanceCut: quote.maintenanceCut
         ))
         return nil
+    }
+
+    func rampHold(for hospitalId: String?) -> Double {
+        let nursesOn = state.nurses.filter { $0.hired && $0.onDuty && ($0.hospitalId == hospitalId || hospitalId == nil || $0.hospitalId == nil) }.count
+        var hold = nursesOn == 0 ? 180.0 : (nursesOn == 1 ? 90.0 : 40.0)
+        if let hospital = state.hospitals.first(where: { $0.id == hospitalId }) {
+            if hospital.diversion { hold += 240 }
+            if hospital.occupied >= hospital.beds { hold += 300 }
+            else if hospital.beds - hospital.occupied < 3 { hold += 80 }
+        }
+        return hold
+    }
+
+    func requestPoliceAssist(_ id: String) {
+        guard let index = state.incidents.firstIndex(where: { $0.id == id }) else { return }
+        state.incidents[index].policeRequested = true
+        radio("DISPATCH police assist requested for \(state.incidents[index].number).", kind: "tx")
+        poke()
+    }
+
+    func authoriseSedation(_ id: String) {
+        guard let index = state.incidents.firstIndex(where: { $0.id == id }) else { return }
+        let crew = state.crew.filter { $0.unitId == state.incidents[index].unitId && $0.onDuty }
+        let allowed = crew.contains { ClinicalRules.maySedate(skill: min(99, 70 + $0.hourly), role: $0.role.rawValue) }
+        guard allowed else {
+            radio("DISPATCH sedation needs an endorsed paramedic on the crew.", kind: "sys")
+            poke()
+            return
+        }
+        state.incidents[index].sedationAuthorised = true
+        radio("DISPATCH sedation authorised on \(state.incidents[index].number).", kind: "tx")
+        poke()
+    }
+
+    func stageNearby(_ id: String) {
+        guard let index = state.incidents.firstIndex(where: { $0.id == id }),
+              let unitId = state.incidents[index].unitId,
+              let uIndex = vehicleIndex(unitId) else { return }
+        state.incidents[index].staged = true
+        let spot = state.incidents[index].coordinate
+        let nearby = Coordinate(latitude: spot.latitude + 0.004, longitude: spot.longitude - 0.003)
+        state.vehicles[uIndex].holdUntil = state.simSeconds + 240
+        radio("DISPATCH \(state.vehicles[uIndex].callsign) staged nearby until the scene is safe.", kind: "tx")
+        sendUnit(unitId, to: nearby, status: .enroute)
+        poke()
+    }
+
+    func startMonitor(name: String, consent: Bool, legalOrder: Bool) -> String? {
+        guard ClinicalRules.mayMonitor(consent: consent, legalOrder: legalOrder) else {
+            return "Monitoring needs consent or a legal order."
+        }
+        state.monitors.insert(MonitorCase(id: uid("mon"), patientName: name, consent: consent, legalOrder: legalOrder, active: true, startedAt: state.simSeconds, note: legalOrder ? "Legal order" : "Consent"), at: 0)
+        radio("DISPATCH monitoring started for \(name).", kind: "tx")
+        poke()
+        return nil
+    }
+
+    func withdrawMonitor(_ id: String) {
+        guard let index = state.monitors.firstIndex(where: { $0.id == id }) else { return }
+        state.monitors[index].active = false
+        state.monitors[index].consent = false
+        radio("DISPATCH \(state.monitors[index].patientName) withdrew consent. Monitoring ended.", kind: "tx")
+        poke()
+    }
+
+    func hireNurse(_ id: String) {
+        guard let index = state.nurseApplicants.firstIndex(where: { $0.id == id }) else { return }
+        var nurse = state.nurseApplicants.remove(at: index)
+        nurse.hired = true
+        nurse.onDuty = true
+        nurse.hospitalId = state.hospitals.first?.id
+        state.nurses.append(nurse)
+        radio("DISPATCH \(nurse.name) joined \(nurse.role).", kind: "tx")
+        poke()
+    }
+
+    func startSecondment(personId: String, destination: String) {
+        let name = state.crew.first { $0.id == personId }?.name ?? state.nurses.first { $0.id == personId }?.name ?? "Staff"
+        let origin = state.place?.coordinate ?? Coordinate(latitude: -28.7786, longitude: 114.6146)
+        let dest = Coordinate(latitude: origin.latitude + 0.2, longitude: origin.longitude + 0.2)
+        let km = Geo.meters(from: origin, to: dest) / 1000
+        state.secondments.insert(Secondment(
+            id: uid("trip"),
+            personId: personId,
+            personName: name,
+            kind: "Secondment",
+            destination: destination,
+            destinationCoordinate: dest,
+            origin: origin,
+            phase: TravelPhase.departed.rawValue,
+            mode: TravelRules.mode(kilometers: km),
+            startedAt: state.simSeconds,
+            nextAt: state.simSeconds + 30 * 60,
+            kilometers: km
+        ), at: 0)
+        radio("DISPATCH \(name) departed for \(destination).", kind: "tx")
+        poke()
+    }
+
+    func hireManager(style: String) {
+        guard state.manager?.hired != true else {
+            radio("DISPATCH one operations manager at a time.", kind: "sys")
+            poke()
+            return
+        }
+        let headcount = state.crew.filter(\.hired).count + state.dispatchers.filter(\.hired).count
+        if state.guardAskHire || headcount >= state.guardHeadcount {
+            state.approvals.insert(DeskApproval(id: uid("apr"), title: "Hire operations manager", detail: style, kind: "hire-manager", amount: 4_200, createdAt: state.simSeconds), at: 0)
+            radio("DISPATCH manager hire is waiting in Approvals.", kind: "sys")
+            poke()
+            return
+        }
+        acceptManager(style: style)
+    }
+
+    func acceptManager(style: String) {
+        state.manager = OpsManager(id: uid("mgr"), name: Catalog.personName(), style: style, skill: style == "Aggressive" ? 62 : 78, salary: 4_200, fatigue: 4, hired: true, onLeave: false)
+        state.managerMode = true
+        state.playerControl = false
+        noteManager("Manager mode on. Style \(style).")
+        poke()
+    }
+
+    func takeControl() {
+        state.playerControl = true
+        state.managerMode = false
+        noteManager("Dispatch took control.")
+        poke()
+    }
+
+    func enableManagerMode() {
+        guard state.manager?.hired == true else { return }
+        state.managerMode = true
+        state.playerControl = false
+        noteManager("Manager mode resumed.")
+        poke()
+    }
+
+    func decideApproval(_ id: String, allow: Bool) {
+        guard let index = state.approvals.firstIndex(where: { $0.id == id }) else { return }
+        let item = state.approvals.remove(at: index)
+        if allow && item.kind == "hire-manager" { acceptManager(style: item.detail) }
+        noteManager(allow ? "Approved \(item.title)." : "Declined \(item.title).")
+        poke()
+    }
+
+    func setLeave(_ id: String, approve: Bool) {
+        guard let index = state.crew.firstIndex(where: { $0.id == id }) else { return }
+        if approve {
+            guard state.crew[index].leaveAnnual >= 1 else { return }
+            state.crew[index].onLeave = true
+            state.crew[index].onDuty = false
+            state.crew[index].leaveAnnual -= 1
+            if let unitId = state.crew[index].unitId {
+                state.crew[index].unitId = nil
+                ensureCrew(for: unitId)
+            }
+        } else {
+            state.crew[index].fatigue = min(100, state.crew[index].fatigue + 8)
+            radio("DISPATCH leave denied for \(state.crew[index].name).", kind: "sys")
+        }
+        poke()
+    }
+
+    func completeHandover() {
+        let items = HandoverRules.checklist(
+            openIncidents: state.incidents.filter { $0.status.isOpen }.count,
+            monitored: state.monitors.filter(\.active).count,
+            coronerOpen: state.coronerCases.filter { $0.status != "closed" }.count,
+            unitsCommitted: state.vehicles.filter { $0.status.committed }.count
+        )
+        state.handoverChecked = items.count
+        state.handoverDue = false
+        radio("DISPATCH shift handover complete.", kind: "tx")
+        poke()
+    }
+
+    func advanceCoroner(_ id: String) {
+        guard let index = state.coronerCases.firstIndex(where: { $0.id == id }) else { return }
+        state.coronerCases[index].nextStepAt = state.simSeconds
+        stepCoroner()
+        poke()
+    }
+
+    private func stepClinical() {
+        for index in state.incidents.indices where state.incidents[index].policeRequested && !state.incidents[index].policeOnScene {
+            if state.simSeconds - state.incidents[index].openedAt > 90 {
+                state.incidents[index].policeOnScene = true
+                state.incidents[index].staged = false
+                radio("DISPATCH police on scene for \(state.incidents[index].number).", kind: "rx")
+            }
+        }
+    }
+
+    private func stepManager() {
+        guard state.managerMode, state.manager?.hired == true, state.manager?.onLeave != true else { return }
+        if let queued = state.queue.last {
+            answerCall(id: queued.id, type: queued.type, priority: queued.priority, emergency: ClinicalRules.needsPolice(type: queued.type), address: queued.address, present: false)
+            noteManager("Answered \(queued.type).")
+        }
+        if let call = state.incidents.first(where: { $0.status == .pending }),
+           let unit = recommendUnit(for: call.id) {
+            if ClinicalRules.needsPolice(type: call.type), !call.policeRequested {
+                requestPoliceAssist(call.id)
+                stageNearby(call.id)
+                noteManager("Staged \(unit.callsign) and asked for police.")
+            } else {
+                assign(call: call.id, unit: unit.id, code: call.priority.rawValue <= 2 ? 1 : 2)
+                noteManager("Assigned \(unit.callsign) to \(call.number).")
+            }
+        }
+        if var manager = state.manager {
+            manager.fatigue = min(100, manager.fatigue + 0.03)
+            state.manager = manager
+        }
+    }
+
+    private func noteManager(_ text: String) {
+        state.managerFeed.insert(ManagerNote(id: uid("note"), text: text, at: state.simSeconds), at: 0)
+        if state.managerFeed.count > 40 { state.managerFeed.removeLast() }
     }
 }

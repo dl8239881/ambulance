@@ -218,7 +218,16 @@ enum EconomyRules {
         return (principal * 1.06 / Double(span)).rounded()
     }
 
-    static func affordable(cash: Double, upfront: Double, finance: Bool) -> Bool {
-        finance || cash >= upfront
+    static let financeCap = fortnightGrant * 2
+
+    static func affordable(cash: Double, upfront: Double, finance: Bool, financedOutstanding: Double = 0) -> Bool {
+        if finance {
+            return financedOutstanding + upfront <= financeCap
+        }
+        return cash >= upfront
+    }
+
+    static func outstanding(payments: [(payment: Double, remaining: Int)]) -> Double {
+        payments.reduce(0) { $0 + $1.payment * Double($1.remaining) }
     }
 }

@@ -47,7 +47,6 @@ struct StatusView: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.02, green: 0.01, blue: 0.02)
             VStack(alignment: .leading, spacing: 4) {
                 Text("PSCORE")
                     .font(.caption2.weight(.heavy))
@@ -68,6 +67,17 @@ struct StatusView: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .modifier(WidgetChrome())
+    }
+}
+
+private struct WidgetChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.containerBackground(Color(red: 0.02, green: 0.01, blue: 0.02), for: .widget)
+        } else {
+            content.background(Color(red: 0.02, green: 0.01, blue: 0.02))
         }
     }
 }

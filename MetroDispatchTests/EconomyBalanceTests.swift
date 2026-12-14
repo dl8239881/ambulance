@@ -1,5 +1,19 @@
 import XCTest
 
+final class ClinicalGateTests: XCTestCase {
+    func testPoliceAndSedationAndMonitoringGates() {
+        XCTAssertTrue(ClinicalRules.needsPolice(type: "Suicidal patient"))
+        XCTAssertTrue(ClinicalRules.needsPolice(type: "Violent patient"))
+        XCTAssertFalse(ClinicalRules.needsPolice(type: "Chest pain"))
+        XCTAssertTrue(ClinicalRules.maySedate(skill: 80, role: "paramedic"))
+        XCTAssertFalse(ClinicalRules.maySedate(skill: 40, role: "paramedic"))
+        XCTAssertFalse(ClinicalRules.maySedate(skill: 90, role: "emt"))
+        XCTAssertFalse(ClinicalRules.mayMonitor(consent: false, legalOrder: false))
+        XCTAssertTrue(ClinicalRules.mayMonitor(consent: true, legalOrder: false))
+        XCTAssertTrue(ClinicalRules.mayMonitor(consent: false, legalOrder: true))
+    }
+}
+
 final class EconomyBalanceTests: XCTestCase {
     func testFortnightGrantIsFiveHundredThousand() {
         XCTAssertEqual(EconomyRules.fortnightGrant, 500_000)
@@ -47,6 +61,13 @@ final class EconomyBalanceTests: XCTestCase {
             EconomyRules.quote(kind: .bls, chassis: .sprinter, fit: .standard, used: true).price,
             EconomyRules.quote(kind: .bls, chassis: .sprinter, fit: .standard, used: false).price
         )
+    }
+
+    func testFinanceIsCappedAtTwiceTheGrant() {
+        XCTAssertTrue(EconomyRules.affordable(cash: 0, upfront: 72_000, finance: true, financedOutstanding: 0))
+        XCTAssertFalse(EconomyRules.affordable(cash: 0, upfront: 72_000, finance: true, financedOutstanding: EconomyRules.financeCap))
+        XCTAssertFalse(EconomyRules.affordable(cash: 1_000, upfront: 72_000, finance: false))
+        XCTAssertEqual(EconomyRules.financeCap, 1_000_000)
     }
 
     func testHarshKPIsStayModest() {

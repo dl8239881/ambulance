@@ -18,13 +18,16 @@ struct PlaceHit: Identifiable, Hashable {
     var coordinate: Coordinate
 }
 
-struct Station: Codable, Identifiable, Hashable {
+struct Station: Identifiable, Hashable {
     var id: String
     var name: String
     var coordinate: Coordinate
+    var bays: Int = 2
+    var turnoutBonus: Double = 0
+    var maintenanceCut: Double = 0
 }
 
-struct Hospital: Codable, Identifiable, Hashable {
+struct Hospital: Identifiable, Hashable {
     var id: String
     var name: String
     var coordinate: Coordinate
@@ -226,7 +229,7 @@ enum Priority: Int, Codable, CaseIterable, Hashable {
     var short: String { "P\(rawValue)" }
 }
 
-struct CrewMember: Codable, Identifiable, Hashable {
+struct CrewMember: Identifiable, Hashable {
     var id: String
     var name: String
     var role: CrewRole
@@ -238,9 +241,15 @@ struct CrewMember: Codable, Identifiable, Hashable {
     var unitId: String?
     var shiftEndsAt: Double
     var fedAt: Double
+    var sick: Bool = false
+    var onLeave: Bool = false
+    var leaveAnnual: Double = 8
+    var leaveSick: Double = 5
+    var leaveCarer: Double = 2
+    var leaveStudy: Double = 2
 }
 
-struct Vehicle: Codable, Identifiable, Hashable {
+struct Vehicle: Identifiable, Hashable {
     var id: String
     var callsign: String
     var kind: UnitKind
@@ -260,9 +269,18 @@ struct Vehicle: Codable, Identifiable, Hashable {
     var holdUntil: Double
     var mealQueued: Bool
     var routeToken: Int
+    var vehicleClass: String = "bls"
+    var chassis: String = "sprinter"
+    var fitTier: String = "standard"
+    var reliability: Double = 0.9
+    var litresPer100: Double = 11
+    var topKmh: Double = 140
+    var outcomeBonus: Double = 4
+    var supportIncidentId: String? = nil
+    var usedVehicle: Bool = false
 }
 
-struct Incident: Codable, Identifiable, Hashable {
+struct Incident: Identifiable, Hashable {
     var id: String
     var number: String
     var priority: Priority
@@ -301,6 +319,13 @@ struct Incident: Codable, Identifiable, Hashable {
     var lifeExtinctAt: Double? = nil
     var reportableDeath: Bool? = nil
     var coronerCaseId: String? = nil
+    var suicidal: Bool = false
+    var violent: Bool = false
+    var policeRequested: Bool = false
+    var policeOnScene: Bool = false
+    var sedationAuthorised: Bool = false
+    var staged: Bool = false
+    var countedBed: Bool = false
 }
 
 struct CoronerEvent: Codable, Hashable, Identifiable {
@@ -443,7 +468,7 @@ struct KPIs: Codable, Hashable {
     var maintenance: Double = 0
 }
 
-struct GameState: Codable, Hashable {
+struct GameState: Hashable {
     var place: Place?
     var simSeconds: Double
     var speed: Int
@@ -495,6 +520,17 @@ struct GameState: Codable, Hashable {
     var handoverChecked: Int = 0
     var fortnightRent: Double = 0
     var loans: [FinanceContract] = []
+    var monitors: [MonitorCase] = []
+    var manager: OpsManager? = nil
+    var managerMode: Bool = false
+    var approvals: [DeskApproval] = []
+    var managerFeed: [ManagerNote] = []
+    var spendThisFortnight: Double = 0
+    var guardSpendLimit: Double = 200_000
+    var guardAskHire: Bool = true
+    var guardAskPurchase: Double = 80_000
+    var guardHeadcount: Int = 24
+    var playerControl: Bool = true
 
     static func fresh() -> GameState {
         let start = 7.0 * 3600

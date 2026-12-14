@@ -71,6 +71,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
     weak var map: MKMapView?
     private var pins: [String: BoardPin] = [:]
     private var cameraToken = -1
+    private var lastRouteDraw = Date.distantPast
 
     override init() {
         super.init()
@@ -158,7 +159,10 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
                 view.configure(pin: pin)
             }
         }
-        drawRoutes(game: game, map: map)
+        if Date().timeIntervalSince(lastRouteDraw) > 0.45 {
+            lastRouteDraw = Date()
+            drawRoutes(game: game, map: map)
+        }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -258,7 +262,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
 
     private func show(game: GameStore, map: MKMapView) {
         if game.cameraFit.count >= 2 {
-            map.setVisibleMapRect(rect(for: game.cameraFit), edgePadding: UIEdgeInsets(top: 150, left: 40, bottom: 240, right: 40), animated: true)
+            map.setVisibleMapRect(rect(for: game.cameraFit), edgePadding: UIEdgeInsets(top: 72, left: 28, bottom: 120, right: 28), animated: true)
         } else if let center = game.cameraCenter {
             let region = MKCoordinateRegion(center: cl(center), latitudinalMeters: game.cameraMeters, longitudinalMeters: game.cameraMeters)
             map.setRegion(region, animated: true)
@@ -443,7 +447,12 @@ final class CirclePinView: MKAnnotationView {
 
     required init?(coder: NSCoder) { return nil }
 
+    private var stamp = ""
+
     func configure(pin: BoardPin) {
+        let next = "\(pin.glyph)-\(pin.tint.hash)"
+        guard next != stamp else { return }
+        stamp = next
         let image = UIImage(systemName: pin.glyph) ?? UIImage(systemName: "mappin")
         icon.image = image?.withTintColor(pin.tint, renderingMode: .alwaysOriginal)
         layer.borderWidth = 2

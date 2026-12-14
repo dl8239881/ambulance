@@ -27,6 +27,8 @@ enum Catalog {
     }
 
     static let calls: [CallTemplate] = [
+        CallTemplate(type: "Suicidal patient", priority: .p1, transport: 0.7, sceneSeconds: 90, line: "The caller is talking about ending their life. They are conscious."),
+        CallTemplate(type: "Violent patient", priority: .p1, transport: 0.6, sceneSeconds: 80, line: "A person is threatening people on scene. The caller is at a safe distance."),
         CallTemplate(type: "Cardiac arrest", priority: .p1, transport: 0.7, sceneSeconds: 80, line: "Not responding. A person nearby has started chest compressions."),
         CallTemplate(type: "Palliative care", priority: .p3, transport: 0.2, sceneSeconds: 50, line: "Expected decline at home. The family doctor can certify if needed."),
         CallTemplate(type: "Breathing problem", priority: .p1, transport: 0.88, sceneSeconds: 65, line: "Working hard to breathe, able to speak in short phrases."),

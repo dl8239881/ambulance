@@ -1,19 +1,62 @@
 import SwiftUI
 
+struct ThemePalette {
+    var name: String
+    var bg: Color
+    var card: Color
+    var accent: Color
+    var danger: Color
+    var ok: Color
+    var glass: Color
+}
+
+enum ThemeStore {
+    static var index = 0
+    static var palette: ThemePalette { ThemeCatalog.palette(for: index) }
+}
+
+enum ThemeCatalog {
+    static func palette(for index: Int) -> ThemePalette {
+        let wrapped = ((index % 75) + 75) % 75
+        let name = EMSCopy.themes[wrapped]
+        if wrapped == 0 {
+            return ThemePalette(
+                name: name,
+                bg: Color(red: 0.012, green: 0.012, blue: 0.014),
+                card: Color(red: 0.09, green: 0.09, blue: 0.098),
+                accent: Color(red: 0.96, green: 0.66, blue: 0.16),
+                danger: Color(red: 0.96, green: 0.27, blue: 0.30),
+                ok: Color(red: 0.18, green: 0.78, blue: 0.44),
+                glass: Color(red: 0.96, green: 0.66, blue: 0.16)
+            )
+        }
+        let hue = Double(wrapped) / 75
+        return ThemePalette(
+            name: name,
+            bg: Color(hue: hue, saturation: 0.45, brightness: 0.08),
+            card: Color(hue: hue, saturation: 0.35, brightness: 0.16),
+            accent: Color(hue: hue, saturation: 0.72, brightness: 0.95),
+            danger: Color(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.75, brightness: 0.9),
+            ok: Color(hue: (hue + 0.35).truncatingRemainder(dividingBy: 1), saturation: 0.6, brightness: 0.8),
+            glass: Color(hue: hue, saturation: 0.55, brightness: 0.9)
+        )
+    }
+}
+
 enum ConsoleColor {
-    static let bg = Color(red: 0.012, green: 0.012, blue: 0.014)
-    static let panel = Color(red: 0.11, green: 0.11, blue: 0.12)
-    static let card = Color(red: 0.09, green: 0.09, blue: 0.098)
-    static let line = Color(white: 0.16)
-    static let amber = Color(red: 0.96, green: 0.66, blue: 0.16)
-    static let accent = amber
-    static let gold = amber
-    static let gloss = Color(white: 0.82)
-    static let teal = gloss
-    static let muted = Color(white: 0.56)
-    static let danger = Color(red: 0.96, green: 0.27, blue: 0.30)
-    static let ok = Color(red: 0.18, green: 0.78, blue: 0.44)
-    static let unitBlue = Color(red: 0.29, green: 0.55, blue: 0.98)
+    static var bg: Color { ThemeStore.palette.bg }
+    static var panel: Color { ThemeStore.palette.card }
+    static var card: Color { ThemeStore.palette.card }
+    static var line: Color { Color.white.opacity(0.16) }
+    static var amber: Color { ThemeStore.palette.accent }
+    static var accent: Color { ThemeStore.palette.accent }
+    static var gold: Color { ThemeStore.palette.accent }
+    static var gloss: Color { Color.white.opacity(0.82) }
+    static var teal: Color { ThemeStore.palette.ok }
+    static var muted: Color { Color.white.opacity(0.56) }
+    static var danger: Color { ThemeStore.palette.danger }
+    static var ok: Color { ThemeStore.palette.ok }
+    static var unitBlue: Color { ThemeStore.palette.accent }
 
     static func priority(_ priority: Priority) -> Color {
         switch priority {
@@ -39,16 +82,24 @@ enum ConsoleColor {
     }
 }
 
+private struct CommandGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.tint(ThemeStore.palette.glass.opacity(0.45)), in: shape)
+        } else {
+            content.background(.ultraThinMaterial, in: shape)
+        }
+        #else
+        content.background(.ultraThinMaterial, in: shape)
+        #endif
+    }
+}
+
 extension View {
     func commandCard() -> some View {
-        background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(ConsoleColor.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        )
+        modifier(CommandGlass())
     }
 
     func goldRule() -> some View {

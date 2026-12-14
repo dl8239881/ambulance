@@ -74,6 +74,7 @@ struct DispatchHome: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
+            CallQueueStrip()
             ZStack(alignment: .topLeading) {
                 MapBoard()
                 VStack {
@@ -458,7 +459,7 @@ struct ReportsScreen: View {
 }
 
 enum ToolRoute: Hashable {
-    case settings, protocols, staff, budget, coroner
+    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew
 }
 
 struct ToolsScreen: View {
@@ -574,6 +575,50 @@ struct ToolsScreen: View {
                         .commandCard()
                     }
                     .buttonStyle(.plain)
+                    NavigationLink(value: ToolRoute.manager) {
+                        HStack {
+                            Image(systemName: "person.crop.circle.badge.checkmark").foregroundColor(ConsoleColor.amber)
+                            Text("Operations manager").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                        }
+                        .padding(12)
+                        .commandCard()
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink(value: ToolRoute.roster) {
+                        HStack {
+                            Image(systemName: "calendar").foregroundColor(ConsoleColor.amber)
+                            Text("Roster").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                        }
+                        .padding(12)
+                        .commandCard()
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink(value: ToolRoute.monitor) {
+                        HStack {
+                            Image(systemName: "heart.text.square").foregroundColor(ConsoleColor.ok)
+                            Text("Monitoring").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                        }
+                        .padding(12)
+                        .commandCard()
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink(value: ToolRoute.crew) {
+                        HStack {
+                            Image(systemName: "person.3.fill").foregroundColor(ConsoleColor.amber)
+                            Text("Crew board").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                        }
+                        .padding(12)
+                        .commandCard()
+                    }
+                    .buttonStyle(.plain)
                     NavigationLink(value: ToolRoute.coroner) {
                         HStack {
                             Image(systemName: "doc.text.fill").foregroundColor(ConsoleColor.muted)
@@ -607,6 +652,15 @@ struct ToolsScreen: View {
                 case .staff: StaffScreen()
                 case .budget: BudgetScreen()
                 case .coroner: CoronerScreen()
+                case .manager: ManagerScreen()
+                case .roster: RosterScreen()
+                case .monitor: MonitorScreen()
+                case .crew:
+                    ScrollView {
+                        CrewPanel()
+                        FleetPanel()
+                    }
+                    .background(ConsoleColor.bg)
                 }
             }
         }
@@ -615,6 +669,7 @@ struct ToolsScreen: View {
 
 struct SettingsScreen: View {
     @EnvironmentObject private var game: GameStore
+    @State private var confirmNewShift = false
 
     var body: some View {
         ScrollView {
@@ -668,15 +723,20 @@ struct SettingsScreen: View {
                     HStack {
                         Button("Save") { game.save() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
                         Button("Load") { _ = game.load() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
-                        Button("New shift") { game.newGame() }.buttonStyle(.bordered).tint(ConsoleColor.danger)
+                        Button("New shift") { confirmNewShift = true }.buttonStyle(.bordered).tint(ConsoleColor.danger)
+                            .confirmationDialog("Start a new shift? The saved shift on this device is replaced.", isPresented: $confirmNewShift, titleVisibility: .visible) {
+                                Button("New shift", role: .destructive) { game.newGame() }
+                                Button("Cancel", role: .cancel) {}
+                            }
                         Button(game.carMode ? "Close board" : "Vehicle display") { game.toggleCar() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
                     }
                     Picker("Map", selection: Binding(get: { game.mapStyle }, set: { game.setMapStyle($0) })) {
                         ForEach(BoardMapStyle.allCases) { style in Text(style.label).tag(style) }
                     }
                     .pickerStyle(.segmented)
-                    Button(EMSCopy.themes[game.themeIndex % EMSCopy.themes.count]) {
-                        game.themeIndex = (game.themeIndex + 1) % EMSCopy.themes.count
+                    Button(ThemeCatalog.palette(for: game.themeIndex).name) {
+                        game.themeIndex = (game.themeIndex + 1) % 75
+                        ThemeStore.index = game.themeIndex
                         game.poke()
                     }
                     .buttonStyle(.bordered)
@@ -1012,6 +1072,15 @@ struct IncidentDetailSheet: View {
                                     .foregroundColor(ConsoleColor.muted)
                             }
                         }
+                        if ClinicalRules.needsPolice(type: call.type) || call.suicidal || call.violent {
+                            Button("Request Police Assist") { game.requestPoliceAssist(call.id) }.buttonStyle(.bordered)
+                            Button("Stage Nearby") { game.stageNearby(call.id) }.buttonStyle(.bordered)
+                            Button("Authorise Sedation") { game.authoriseSedation(call.id) }.buttonStyle(.bordered)
+                        }
+                        if call.status == .onscene {
+                            Button("Transport") { game.chooseTransport(call: call.id, yes: true) }.buttonStyle(.borderedProminent).tint(ConsoleColor.amber)
+                            Button("Treat and release") { game.chooseTransport(call: call.id, yes: false) }.buttonStyle(.bordered)
+                        }
                         if call.status == .onscene || call.status == .enroute || call.status == .transporting {
                             Button("Stand down") { game.standDown(call: call.id) }
                                 .foregroundColor(ConsoleColor.danger)
@@ -1025,6 +1094,15 @@ struct IncidentDetailSheet: View {
                     }
                     .padding(16)
                 }
+            } else {
+                VStack(spacing: 16) {
+                    Text("That incident is no longer on the board.")
+                        .foregroundColor(ConsoleColor.muted)
+                    Button("Done") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(ConsoleColor.amber)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(ConsoleColor.bg)
