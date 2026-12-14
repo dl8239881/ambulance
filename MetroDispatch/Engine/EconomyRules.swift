@@ -200,13 +200,21 @@ enum EconomyRules {
         )
     }
 
-    static func fortnightRecurring(_ service: ServiceProfile, rent: Double = 0) -> Double {
-        let payroll = Double(service.crews) * 24_000
+    static func payroll(_ service: ServiceProfile, coroners: Int = 0, manager: Bool = false, overtimeCrews: Int = 0) -> Double {
+        Double(service.crews) * 24_000
             + Double(service.dispatchers) * 32_000
             + Double(service.nurses) * 26_000
-        let upkeep = Double(service.stations) * 14_000
-        let running = Double(service.ambulances) * 9_000
-        return payroll + upkeep + running + rent
+            + Double(max(0, coroners)) * 18_000
+            + (manager ? 4_200 : 0)
+            + Double(max(0, overtimeCrews)) * 12_000
+    }
+
+    static func runningCosts(_ service: ServiceProfile, rent: Double = 0) -> Double {
+        Double(service.stations) * 14_000 + Double(service.ambulances) * 9_000 + rent
+    }
+
+    static func fortnightRecurring(_ service: ServiceProfile, rent: Double = 0) -> Double {
+        payroll(service) + runningCosts(service, rent: rent)
     }
 
     static func netFortnight(_ service: ServiceProfile, rent: Double = 0) -> Double {

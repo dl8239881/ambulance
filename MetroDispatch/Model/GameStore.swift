@@ -63,8 +63,9 @@ final class GameStore: NSObject, ObservableObject {
     private var lastBoard = Date.distantPast
     private var lastWidgetReload = Date.distantPast
 
-    private override init() {
+    init(testing: Bool = false) {
         super.init()
+        if testing { return }
         bootResume = Self.peek()
         if let raw = UserDefaults.standard.string(forKey: Self.mapStyleKey), let style = BoardMapStyle(rawValue: raw) {
             mapStyle = style
@@ -260,9 +261,13 @@ final class GameStore: NSObject, ObservableObject {
             assignSupport(call: callId, unit: unitId)
             return
         }
+        if call.staged && !call.policeOnScene {
+            if !call.policeRequested { requestPoliceAssist(call.id) }
+            poke()
+            return
+        }
         if ClinicalRules.needsPolice(type: call.type), !call.policeOnScene {
-            radio("DISPATCH \(call.number) needs police on scene before the crew goes in.", kind: "sys")
-            Haptics.notify(.warning)
+            if !call.policeRequested { requestPoliceAssist(call.id) }
             poke()
             return
         }
@@ -275,6 +280,7 @@ final class GameStore: NSObject, ObservableObject {
         state.incidents[cIndex].status = .assigned
         state.incidents[cIndex].unitId = unit.id
         state.incidents[cIndex].assignedAt = state.simSeconds
+        state.vehicles[uIndex].supportIncidentId = nil
         state.vehicles[uIndex].incidentId = call.id
         state.vehicles[uIndex].code = code
         state.vehicles[uIndex].mealQueued = false
@@ -380,6 +386,24 @@ final class GameStore: NSObject, ObservableObject {
         Haptics.notify(.error)
         publishBoard(force: true)
         poke()
+    }
+
+    func setTheme(_ index: Int) {
+        let wrapped = ((index % 75) + 75) % 75
+        themeIndex = wrapped
+        state.themeIndex = wrapped
+        ThemeStore.index = wrapped
+        poke()
+    }
+
+    private var heldSpeed = 1
+    func pauseForOverlay(_ on: Bool) {
+        if on {
+            if state.speed > 0 { heldSpeed = state.speed }
+            state.speed = 0
+        } else if state.speed == 0 {
+            state.speed = max(1, heldSpeed)
+        }
     }
 
     func setMapStyle(_ style: BoardMapStyle) {
@@ -843,6 +867,13 @@ final class GameStore: NSObject, ObservableObject {
             let file = try JSONDecoder().decode(SaveFile.self, from: data)
             guard file.version == 1 || file.version == 2 else { return false }
             state = file.state
+            if file.version == 1 && state.nextFundingAt == 0 {
+                let cash = state.money
+                seedDesk()
+                state.money = cash
+            }
+            themeIndex = state.themeIndex
+            ThemeStore.index = themeIndex
             restoreRoutes()
             searchHits = []
             searching = false
@@ -1103,6 +1134,12 @@ final class GameStore: NSObject, ObservableObject {
         state.vehicles[index].route = nil
         state.vehicles[index].progress = 0
         state.vehicles[index].speedKmh = 0
+        if status == .enroute, state.vehicles[index].supportIncidentId != nil {
+            state.vehicles[index].status = .onscene
+            state.vehicles[index].holdUntil = state.simSeconds + 240
+            radio("\(state.vehicles[index].callsign) on scene in support.", kind: "rx")
+            return
+        }
         let callId = state.vehicles[index].incidentId
         let callIndex = state.incidents.firstIndex { $0.id == callId }
         if status == .enroute, let callIndex {
@@ -1125,10 +1162,10 @@ final class GameStore: NSObject, ObservableObject {
                 publishBoard(force: true, widget: true)
                 return
             }
-            if state.vehicles[index].supportIncidentId != nil {
-                state.vehicles[index].status = .onscene
-                state.vehicles[index].holdUntil = state.simSeconds + 240
-                radio("\(state.vehicles[index].callsign) on scene in support.", kind: "rx")
+            if state.incidents[callIndex].staged && !state.incidents[callIndex].policeOnScene {
+                state.vehicles[index].status = .enroute
+                state.vehicles[index].holdUntil = state.simSeconds + 120
+                radio("\(state.vehicles[index].callsign) holding. The scene is still staged.", kind: "rx")
                 return
             }
             state.vehicles[index].status = .onscene
@@ -1195,7 +1232,7 @@ final class GameStore: NSObject, ObservableObject {
         publishBoard(force: true)
     }
 
-    private func stepCrew(_ simDelta: Double) {
+    func stepCrew(_ simDelta: Double) {
         for index in state.crew.indices {
             guard state.crew[index].hired, state.crew[index].onDuty else { continue }
             let unit = state.vehicles.first { $0.id == state.crew[index].unitId }
@@ -1346,6 +1383,10 @@ final class GameStore: NSObject, ObservableObject {
         guard status != .closed, status != .archived else { return }
         releaseBed(index)
         let deceased = state.incidents[index].deceased
+        if !deceased {
+            let watched = state.monitors.contains { $0.active && $0.patientName == state.incidents[index].patientName }
+            state.returns.append(ReturnRisk(id: uid("ret"), patientName: state.incidents[index].patientName, dueAt: state.simSeconds + 6 * 3600, monitored: watched))
+        }
         let attended = state.incidents[index].responseMinutes != nil || transported
         let pay = deceased || !attended ? 0 : Catalog.revenue(priority: state.incidents[index].priority, transported: transported)
         state.incidents[index].revenue = pay
@@ -1385,7 +1426,7 @@ final class GameStore: NSObject, ObservableObject {
     }
 
     private func noteResponse(_ index: Int) {
-        guard state.incidents[index].responseMinutes == nil, let assigned = state.incidents[index].assignedAt else { return }
+        guard state.incidents[index].responseMinutes == nil, state.incidents[index].assignedAt != nil else { return }
         let minutes = (state.simSeconds - state.incidents[index].openedAt) / 60
         state.incidents[index].responseMinutes = minutes
         state.kpis.responses += 1
@@ -1453,14 +1494,21 @@ final class GameStore: NSObject, ObservableObject {
                 person.unitId = unitId
                 person.shiftEndsAt = state.simSeconds + GameClock.shift
                 state.crew.append(person)
-            } else {
+            } else if state.crew.filter(\.hired).count < state.guardHeadcount {
+                let signOn = BudgetRules.signOn(hourly: CrewRole.paramedic.wage)
+                guard state.money >= signOn else { break }
+                postLedger("Relief crew", -signOn)
                 var person = makeCrew(role: .paramedic, hired: true)
                 person.unitId = unitId
                 state.crew.append(person)
+            } else {
+                break
             }
             assigned += 1
         }
-        staff(&state.vehicles[index])
+        var unit = state.vehicles[index]
+        staff(&unit)
+        state.vehicles[index] = unit
     }
 
     func staff(_ unit: inout Vehicle) {
@@ -1606,7 +1654,15 @@ final class GameStore: NSObject, ObservableObject {
             overtime: false,
             unitId: nil,
             shiftEndsAt: hired ? state.simSeconds + GameClock.shift : 0,
-            fedAt: hired ? state.simSeconds : 0
+            fedAt: hired ? state.simSeconds : 0,
+            sick: false,
+            onLeave: false,
+            leaveAnnual: 8,
+            leaveSick: 5,
+            leaveCarer: 2,
+            leaveStudy: 2,
+            skill: role == .emt ? 52 : (role == .supervisor ? 84 : 78),
+            offUntil: 0
         )
     }
 

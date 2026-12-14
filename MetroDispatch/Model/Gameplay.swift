@@ -345,8 +345,18 @@ extension GameStore {
             ambulances: state.vehicles.count,
             stations: state.stations.count
         )
-        let recurring = EconomyRules.fortnightRecurring(profile, rent: state.fortnightRent)
-        if recurring > 0 { postLedger("Fortnight salaries and running", -recurring) }
+        let coroners = state.coronerStaff.filter { $0.hired }.count
+        let overtime = state.crew.filter { $0.hired && $0.overtime }.count
+        let payroll = EconomyRules.payroll(profile, coroners: coroners, manager: state.manager?.hired == true, overtimeCrews: overtime)
+        let running = EconomyRules.runningCosts(profile, rent: state.fortnightRent)
+        if payroll > 0 {
+            postLedger("Fortnight salaries", -payroll)
+            state.kpis.payroll += payroll
+        }
+        if running > 0 {
+            postLedger("Fortnight running costs", -running)
+            state.kpis.maintenance += running
+        }
         var still: [FinanceContract] = []
         for var loan in state.loans {
             postLedger(loan.label, -loan.payment)
@@ -426,7 +436,7 @@ extension GameStore {
             state.incidents[index].outcome = "deceased"
             return
         }
-        let skill = averageSkill(for: state.incidents[index].unitId)
+        let skill = averageSkill(for: state.incidents[index].unitId) + state.incidents[index].sedationBonus
         let response = state.incidents[index].responseMinutes ?? state.incidents[index].priority.targetMinutes + 10
         let grade = OutcomeScorer.grade(
             responseMinutes: response,
@@ -444,7 +454,7 @@ extension GameStore {
     private func averageSkill(for unitId: String?) -> Double {
         let crew = state.crew.filter { $0.unitId == unitId && $0.onDuty }
         let desk = state.dispatchers.filter(\.onDuty).map(\.skill)
-        let crewScore = crew.isEmpty ? 55.0 : 70.0
+        let crewScore = crew.isEmpty ? 55.0 : crew.map(\.skill).reduce(0, +) / Double(crew.count)
         let deskScore = desk.isEmpty ? 50.0 : desk.reduce(0, +) / Double(desk.count)
         return (crewScore + deskScore) / 2
     }
@@ -489,10 +499,12 @@ extension GameStore {
     }
 
     func releaseSupport(_ cIndex: Int) {
+        let incidentId = state.incidents[cIndex].id
         let ids = state.incidents[cIndex].supportUnitIds
         state.incidents[cIndex].supportUnitIds = []
         for id in ids {
-            guard let index = vehicleIndex(id) else { continue }
+            guard let index = vehicleIndex(id), state.vehicles[index].supportIncidentId == incidentId else { continue }
+            state.vehicles[index].supportIncidentId = nil
             state.vehicles[index].incidentId = nil
             sendUnit(id, to: home(of: state.vehicles[index]), status: .returning)
         }
@@ -539,7 +551,7 @@ extension GameStore {
             if let caseIndex = state.coronerCases.firstIndex(where: { $0.incidentId == id && $0.skippedNotify }) {
                 state.coronerCases[caseIndex].skippedNotify = false
                 state.coronerCases[caseIndex].manual = true
-                appendCoroner(&state.coronerCases[caseIndex], step: "notified", actor: "Dispatch")
+                appendStoredCoroner(at: caseIndex, step: "notified", actor: "Dispatch")
                 radio("DISPATCH coroner notified for \(state.coronerCases[caseIndex].number).", kind: "tx")
             }
             poke()
@@ -552,7 +564,7 @@ extension GameStore {
     func takeOverCoronerCase(_ id: String) {
         guard let index = state.coronerCases.firstIndex(where: { $0.id == id }) else { return }
         state.coronerCases[index].manual = true
-        appendCoroner(&state.coronerCases[index], step: state.coronerCases[index].status, actor: "Dispatch")
+        appendStoredCoroner(at: index, step: state.coronerCases[index].status, actor: "Dispatch")
         radio("DISPATCH has the coroner case \(state.coronerCases[index].number).", kind: "tx")
         poke()
     }
@@ -607,6 +619,7 @@ extension GameStore {
         }
         for index in state.coronerCases.indices {
             guard state.coronerCases[index].status != "closed" else { continue }
+            guard !state.coronerCases[index].manual else { continue }
             guard state.simSeconds >= state.coronerCases[index].nextStepAt else { continue }
             let staff = state.coronerStaff.first { $0.id == state.coronerCases[index].handlerId && $0.onDuty }
             let profile = CoronerStaffProfile(
@@ -622,7 +635,7 @@ extension GameStore {
                 state.periodCoronerMiss += 1
                 postLedger("Coronial compliance", -400)
             }
-            appendCoroner(&state.coronerCases[index], step: result.status, actor: staff?.name ?? "Dispatch")
+            appendStoredCoroner(at: index, step: result.status, actor: staff?.name ?? "Dispatch")
             radio("DISPATCH \(state.coronerCases[index].number). \(CoronerStep.title(result.status)). \(staff?.name ?? "Dispatch").", kind: "tx")
             state.coronerCases[index].nextStepAt = state.simSeconds + CoronerAutomation.delay(for: result.status, speed: staff?.speed ?? 55)
             if result.releaseCrew || result.status == "conveyed" {
@@ -680,6 +693,12 @@ extension GameStore {
         item.timeline.append(CoronerEvent(id: "ev-\(state.seq)", step: step, at: state.simSeconds, actor: actor))
     }
 
+    private func appendStoredCoroner(at index: Int, step: String, actor: String) {
+        var item = state.coronerCases[index]
+        appendCoroner(&item, step: step, actor: actor)
+        state.coronerCases[index] = item
+    }
+
     private func releaseCrew(from index: Int) {
         releaseCrew(fromIncident: state.incidents[index].id)
     }
@@ -697,17 +716,24 @@ extension GameStore {
         let boundary = ShiftClock.crossedBoundary(from: state.lastShiftHour, to: hour)
         state.lastShiftHour = hour
         if boundary { state.handoverDue = true }
-        let winter = (11...12).contains(hour) == false && ((hour + Int(state.simSeconds / 86400)) % 4 == 0)
-        for index in state.crew.indices where state.crew[index].hired && !state.crew[index].onLeave {
-            if !state.crew[index].sick, Double.random(in: 0...1) < RosterRules.sickChance(fatigue: state.crew[index].fatigue, winter: winter) * 0.02 {
-                state.crew[index].sick = true
-                state.crew[index].onDuty = false
-                state.crew[index].leaveSick = max(0, state.crew[index].leaveSick - 1)
-                if let unitId = state.crew[index].unitId {
-                    state.crew[index].unitId = nil
-                    ensureCrew(for: unitId)
-                }
-                radio("DISPATCH \(state.crew[index].name) called in sick. Cover: \(RosterRules.coverOrder().joined(separator: ", ")).", kind: "sys")
+        let winter = (6...8).contains(((Int(state.simSeconds / 86400) % 12) + 1))
+        for index in state.crew.indices where state.crew[index].hired {
+            if state.crew[index].offUntil > 0, state.simSeconds >= state.crew[index].offUntil {
+                state.crew[index].sick = false
+                state.crew[index].onLeave = false
+                state.crew[index].onDuty = true
+                state.crew[index].offUntil = 0
+                state.crew[index].fatigue = max(0, state.crew[index].fatigue - 20)
+                state.crew[index].shiftEndsAt = state.simSeconds + GameClock.shift
+                radio("DISPATCH \(state.crew[index].name) is back on duty.", kind: "sys")
+            }
+            if !state.crew[index].onDuty && !state.crew[index].sick && !state.crew[index].onLeave && state.crew[index].fatigue < 35 && state.simSeconds >= state.crew[index].shiftEndsAt {
+                state.crew[index].onDuty = true
+                state.crew[index].fatigue = max(0, state.crew[index].fatigue - 10)
+                state.crew[index].shiftEndsAt = state.simSeconds + GameClock.shift
+            }
+            if !state.crew[index].sick, !state.crew[index].onLeave, Double.random(in: 0...1) < RosterRules.sickChance(fatigue: state.crew[index].fatigue, winter: winter) * 0.02 {
+                callInSick(state.crew[index].id)
             }
             if boundary { state.crew[index].leaveAnnual += 0.15 }
         }
@@ -735,6 +761,14 @@ extension GameStore {
                 state.secondments[index].nextAt = state.simSeconds + 3600
             case .returning, .complete:
                 state.secondments[index].phase = TravelPhase.complete.rawValue
+                if let crew = state.crew.firstIndex(where: { $0.id == state.secondments[index].personId }) {
+                    state.crew[crew].onDuty = true
+                    state.crew[crew].offUntil = 0
+                    state.crew[crew].shiftEndsAt = state.simSeconds + GameClock.shift
+                }
+                if let nurse = state.nurses.firstIndex(where: { $0.id == state.secondments[index].personId }) {
+                    state.nurses[nurse].onDuty = true
+                }
             }
         }
     }
@@ -745,6 +779,7 @@ extension GameStore {
         guard EconomyRules.affordable(cash: state.money, upfront: quote.price, finance: finance, financedOutstanding: owed) else {
             return finance ? "Finance is capped at twice the fortnightly grant." : "Not enough in the operating budget."
         }
+        guard managerMaySpend(quote.price, label: kind.title) else { return "Waiting in Approvals." }
         if finance {
             state.loans.append(FinanceContract(id: uid("loan"), label: "\(kind.title) finance", payment: EconomyRules.repayment(principal: quote.price), remaining: 8))
         } else {
@@ -818,7 +853,11 @@ extension GameStore {
 
     func requestPoliceAssist(_ id: String) {
         guard let index = state.incidents.firstIndex(where: { $0.id == id }) else { return }
+        guard !state.incidents[index].policeRequested else { return }
         state.incidents[index].policeRequested = true
+        state.incidents[index].policeRequestedAt = state.simSeconds
+        let variance = Double.random(in: 90...280)
+        state.incidents[index].policeEta = state.incidents[index].sedationAuthorised ? variance * 0.65 : variance
         radio("DISPATCH police assist requested for \(state.incidents[index].number).", kind: "tx")
         poke()
     }
@@ -826,27 +865,43 @@ extension GameStore {
     func authoriseSedation(_ id: String) {
         guard let index = state.incidents.firstIndex(where: { $0.id == id }) else { return }
         let crew = state.crew.filter { $0.unitId == state.incidents[index].unitId && $0.onDuty }
-        let allowed = crew.contains { ClinicalRules.maySedate(skill: min(99, 70 + $0.hourly), role: $0.role.rawValue) }
-        guard allowed else {
-            radio("DISPATCH sedation needs an endorsed paramedic on the crew.", kind: "sys")
+        guard let best = crew.max(by: { $0.skill < $1.skill }),
+              ClinicalRules.maySedate(skill: best.skill, role: best.role.rawValue) else {
+            radio("DISPATCH sedation needs a paramedic skilled enough to carry it.", kind: "sys")
             poke()
             return
         }
-        state.incidents[index].sedationAuthorised = true
-        radio("DISPATCH sedation authorised on \(state.incidents[index].number).", kind: "tx")
+        let success = ClinicalRules.sedationSucceeds(skill: best.skill, roll: Double.random(in: 0...1))
+        if success {
+            state.incidents[index].sedationAuthorised = true
+            state.incidents[index].sedationFailed = false
+            state.incidents[index].sedationBonus = 8
+            state.incidents[index].sceneSeconds *= 0.75
+            if state.incidents[index].policeRequested { state.incidents[index].policeEta *= 0.65 }
+            radio("DISPATCH sedation held on \(state.incidents[index].number). Scene time is shorter.", kind: "tx")
+        } else {
+            state.incidents[index].sedationAuthorised = false
+            state.incidents[index].sedationFailed = true
+            state.incidents[index].sedationBonus = -12
+            state.incidents[index].sceneSeconds *= 1.35
+            state.periodDropped += 1
+            radio("DISPATCH sedation did not hold. The crew needs more time, and police if the scene is unsafe.", kind: "sys")
+        }
         poke()
     }
 
     func stageNearby(_ id: String) {
-        guard let index = state.incidents.firstIndex(where: { $0.id == id }),
-              let unitId = state.incidents[index].unitId,
-              let uIndex = vehicleIndex(unitId) else { return }
+        guard let index = state.incidents.firstIndex(where: { $0.id == id }) else { return }
         state.incidents[index].staged = true
-        let spot = state.incidents[index].coordinate
-        let nearby = Coordinate(latitude: spot.latitude + 0.004, longitude: spot.longitude - 0.003)
-        state.vehicles[uIndex].holdUntil = state.simSeconds + 240
-        radio("DISPATCH \(state.vehicles[uIndex].callsign) staged nearby until the scene is safe.", kind: "tx")
-        sendUnit(unitId, to: nearby, status: .enroute)
+        if let unitId = state.incidents[index].unitId, let uIndex = vehicleIndex(unitId) {
+            let spot = state.incidents[index].coordinate
+            let nearby = Coordinate(latitude: spot.latitude + 0.004, longitude: spot.longitude - 0.003)
+            state.vehicles[uIndex].holdUntil = state.simSeconds + 240
+            radio("DISPATCH \(state.vehicles[uIndex].callsign) staged nearby until the scene is safe.", kind: "tx")
+            sendUnit(unitId, to: nearby, status: .enroute)
+        } else {
+            radio("DISPATCH \(state.incidents[index].number) staged. Crew will hold short of the scene.", kind: "tx")
+        }
         poke()
     }
 
@@ -854,7 +909,9 @@ extension GameStore {
         guard ClinicalRules.mayMonitor(consent: consent, legalOrder: legalOrder) else {
             return "Monitoring needs consent or a legal order."
         }
-        state.monitors.insert(MonitorCase(id: uid("mon"), patientName: name, consent: consent, legalOrder: legalOrder, active: true, startedAt: state.simSeconds, note: legalOrder ? "Legal order" : "Consent"), at: 0)
+        let review = state.simSeconds + 4 * 3600
+        let expires = legalOrder ? state.simSeconds + 36 * 3600 : 0
+        state.monitors.insert(MonitorCase(id: uid("mon"), patientName: name, consent: consent, legalOrder: legalOrder, active: true, startedAt: state.simSeconds, note: legalOrder ? "Legal order" : "Consent", reviewAt: review, legalExpiresAt: expires), at: 0)
         radio("DISPATCH monitoring started for \(name).", kind: "tx")
         poke()
         return nil
@@ -880,10 +937,27 @@ extension GameStore {
     }
 
     func startSecondment(personId: String, destination: String) {
+        let hospital = state.hospitals.first { $0.name == destination }
+        let origin = state.place?.coordinate ?? state.stations.first?.coordinate ?? Coordinate(latitude: -28.7786, longitude: 114.6146)
+        let dest = hospital?.coordinate ?? Coordinate(latitude: origin.latitude + 0.2, longitude: origin.longitude + 0.2)
+        let km = max(1, Geo.meters(from: origin, to: dest) / 1000)
+        let mode = TravelRules.mode(kilometers: km)
+        let cost = TravelRules.cost(kilometers: km, mode: mode)
+        guard managerMaySpend(cost, label: "Secondment \(destination)") else { return }
+        let away = TravelRules.legDuration(kilometers: km, mode: mode) * 2
+        if let index = state.crew.firstIndex(where: { $0.id == personId }) {
+            state.crew[index].onDuty = false
+            state.crew[index].offUntil = state.simSeconds + away
+            if let unitId = state.crew[index].unitId {
+                state.crew[index].unitId = nil
+                ensureCrew(for: unitId)
+            }
+        } else if let index = state.nurses.firstIndex(where: { $0.id == personId }) {
+            state.nurses[index].onDuty = false
+        }
         let name = state.crew.first { $0.id == personId }?.name ?? state.nurses.first { $0.id == personId }?.name ?? "Staff"
-        let origin = state.place?.coordinate ?? Coordinate(latitude: -28.7786, longitude: 114.6146)
-        let dest = Coordinate(latitude: origin.latitude + 0.2, longitude: origin.longitude + 0.2)
-        let km = Geo.meters(from: origin, to: dest) / 1000
+        postLedger("Secondment \(name)", -cost)
+        state.kpis.payroll += cost
         state.secondments.insert(Secondment(
             id: uid("trip"),
             personId: personId,
@@ -893,12 +967,12 @@ extension GameStore {
             destinationCoordinate: dest,
             origin: origin,
             phase: TravelPhase.departed.rawValue,
-            mode: TravelRules.mode(kilometers: km),
+            mode: mode,
             startedAt: state.simSeconds,
-            nextAt: state.simSeconds + 30 * 60,
+            nextAt: state.simSeconds + TravelRules.legDuration(kilometers: km, mode: mode),
             kilometers: km
         ), at: 0)
-        radio("DISPATCH \(name) departed for \(destination).", kind: "tx")
+        radio("DISPATCH \(name) is off duty travelling to \(destination). \(GameClock.money(cost)).", kind: "tx")
         poke()
     }
 
@@ -955,6 +1029,7 @@ extension GameStore {
             guard state.crew[index].leaveAnnual >= 1 else { return }
             state.crew[index].onLeave = true
             state.crew[index].onDuty = false
+            state.crew[index].offUntil = state.simSeconds + 12 * 3600
             state.crew[index].leaveAnnual -= 1
             if let unitId = state.crew[index].unitId {
                 state.crew[index].unitId = nil
@@ -967,38 +1042,164 @@ extension GameStore {
         poke()
     }
 
-    func completeHandover() {
-        let items = HandoverRules.checklist(
+    func handoverItems() -> [HandoverItem] {
+        var items = HandoverRules.checklist(
             openIncidents: state.incidents.filter { $0.status.isOpen }.count,
             monitored: state.monitors.filter(\.active).count,
             coronerOpen: state.coronerCases.filter { $0.status != "closed" }.count,
             unitsCommitted: state.vehicles.filter { $0.status.committed }.count
         )
-        state.handoverChecked = items.count
+        let pending = state.incidents.filter { $0.status == .pending }.count
+        if pending > 0 { items.append(HandoverItem(kind: "queue", title: "\(pending) calls still pending")) }
+        let sick = state.crew.filter { $0.sick || $0.onLeave }.count
+        if sick > 0 { items.append(HandoverItem(kind: "staff", title: "\(sick) staff sick or on leave")) }
+        return items
+    }
+
+    func completeHandover() {
+        state.handoverChecked = handoverItems().count
+        for index in state.crew.indices where state.crew[index].hired && !state.crew[index].sick && !state.crew[index].onLeave {
+            let unit = state.vehicles.first { $0.id == state.crew[index].unitId }
+            if unit?.status.committed != true {
+                state.crew[index].onDuty = true
+                state.crew[index].fatigue = max(0, state.crew[index].fatigue - 15)
+                state.crew[index].shiftEndsAt = state.simSeconds + GameClock.shift
+                state.crew[index].overtime = false
+            }
+        }
         state.handoverDue = false
-        radio("DISPATCH shift handover complete.", kind: "tx")
+        radio("DISPATCH shift handover complete. The next watch has the board.", kind: "tx")
+        poke()
+    }
+
+    func skipHandover() {
+        guard state.handoverDue else { return }
+        postLedger("Missed handover", -1_500)
+        state.periodDropped += 1
+        state.handoverDue = false
+        radio("DISPATCH handover skipped. The watch started without a full brief.", kind: "sys")
         poke()
     }
 
     func advanceCoroner(_ id: String) {
         guard let index = state.coronerCases.firstIndex(where: { $0.id == id }) else { return }
+        let manual = state.coronerCases[index].manual
+        state.coronerCases[index].manual = false
         state.coronerCases[index].nextStepAt = state.simSeconds
         stepCoroner()
+        if let index = state.coronerCases.firstIndex(where: { $0.id == id }), state.coronerCases[index].status != "closed" {
+            state.coronerCases[index].manual = manual
+        }
         poke()
+    }
+
+    func callInSick(_ id: String) {
+        guard let index = state.crew.firstIndex(where: { $0.id == id }) else { return }
+        state.crew[index].sick = true
+        state.crew[index].onDuty = false
+        state.crew[index].offUntil = state.simSeconds + 10 * 3600
+        state.crew[index].leaveSick = max(0, state.crew[index].leaveSick - 1)
+        if let unitId = state.crew[index].unitId {
+            state.crew[index].unitId = nil
+            ensureCrew(for: unitId)
+        }
+        radio("DISPATCH \(state.crew[index].name) called in sick. Cover: \(RosterRules.coverOrder().joined(separator: ", ")).", kind: "sys")
+        poke()
+    }
+
+    func managerMaySpend(_ amount: Double, label: String) -> Bool {
+        guard state.managerMode, !state.playerControl else { return true }
+        let overLimit = state.spendThisFortnight + amount > state.guardSpendLimit
+        let needsAsk = ManagerRules.needsApproval(amount: amount, askAbove: state.guardAskPurchase)
+        if overLimit || needsAsk {
+            state.approvals.insert(DeskApproval(id: uid("apr"), title: label, detail: GameClock.money(amount), kind: "spend", amount: amount, createdAt: state.simSeconds), at: 0)
+            noteManager("Held \(label). It is over the spend guard.")
+            return false
+        }
+        state.spendThisFortnight += amount
+        return true
     }
 
     private func stepClinical() {
         for index in state.incidents.indices where state.incidents[index].policeRequested && !state.incidents[index].policeOnScene {
-            if state.simSeconds - state.incidents[index].openedAt > 90 {
+            let started = state.incidents[index].policeRequestedAt ?? state.incidents[index].openedAt
+            let need = state.incidents[index].policeEta > 0 ? state.incidents[index].policeEta : 180
+            if state.simSeconds - started >= need {
                 state.incidents[index].policeOnScene = true
                 state.incidents[index].staged = false
                 radio("DISPATCH police on scene for \(state.incidents[index].number).", kind: "rx")
             }
         }
+        for index in state.monitors.indices where state.monitors[index].active {
+            if state.monitors[index].legalOrder, state.monitors[index].legalExpiresAt > 0, state.simSeconds >= state.monitors[index].legalExpiresAt {
+                state.monitors[index].active = false
+                state.monitors[index].legalOrder = false
+                radio("DISPATCH the legal order for \(state.monitors[index].patientName) has expired.", kind: "sys")
+                continue
+            }
+            guard state.monitors[index].reviewAt > 0, state.simSeconds >= state.monitors[index].reviewAt else { continue }
+            state.monitors[index].reviewAt = state.simSeconds + 6 * 3600
+            if Double.random(in: 0...1) < 0.22 {
+                openFollowUp(name: state.monitors[index].patientName, monitored: true)
+            }
+        }
+        var waiting: [ReturnRisk] = []
+        for item in state.returns {
+            if state.simSeconds < item.dueAt { waiting.append(item); continue }
+            if item.monitored {
+                if Double.random(in: 0...1) < 0.15 { openFollowUp(name: item.patientName, monitored: true) }
+            } else if Double.random(in: 0...1) < 0.4 {
+                openFollowUp(name: item.patientName, monitored: false)
+            }
+        }
+        state.returns = waiting
+    }
+
+    private func openFollowUp(name: String, monitored: Bool) {
+        let anchor = state.stations.first?.coordinate ?? Coordinate(latitude: -28.7786, longitude: 114.6146)
+        state.incidentCounter += 1
+        let priority: Priority = monitored ? .p3 : .p2
+        let incident = Incident(
+            id: uid("call"),
+            number: String(format: "STJ-2026-%04d", state.incidentCounter),
+            priority: priority,
+            type: monitored ? "Monitored follow-up" : "Re-presentation",
+            coordinate: anchor,
+            address: "Follow-up \(name)",
+            poiId: "follow",
+            patientName: name,
+            patientAge: 50,
+            patientSex: "unknown",
+            transcript: monitored ? "A monitored patient needs a review." : "An unmonitored patient has called 000 again.",
+            caller: name,
+            needsTransport: !monitored,
+            transportChosen: nil,
+            hospitalId: nil,
+            hospitalName: nil,
+            status: .pending,
+            unitId: nil,
+            openedAt: state.simSeconds,
+            assignedAt: nil,
+            responseMinutes: nil,
+            sceneSeconds: 40,
+            revenue: 0,
+            linkedId: nil,
+            closedAt: nil,
+            transported: false
+        )
+        state.incidents.insert(incident, at: 0)
+        if monitored {
+            postLedger("Monitored review \(name)", -350)
+            state.kpis.maintenance += 350
+            state.periodGood += 1
+        } else {
+            state.periodDropped += 1
+        }
+        radio(monitored ? "DISPATCH follow-up for monitored patient \(name)." : "DISPATCH \(name) has re-presented on 000.", kind: "rx")
     }
 
     private func stepManager() {
-        guard state.managerMode, state.manager?.hired == true, state.manager?.onLeave != true else { return }
+        guard state.managerMode, !state.playerControl, state.manager?.hired == true, state.manager?.onLeave != true else { return }
         if let queued = state.queue.last {
             answerCall(id: queued.id, type: queued.type, priority: queued.priority, emergency: ClinicalRules.needsPolice(type: queued.type), address: queued.address, present: false)
             noteManager("Answered \(queued.type).")

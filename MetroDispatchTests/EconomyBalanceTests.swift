@@ -1,4 +1,5 @@
 import XCTest
+@testable import PSCoreEMS
 
 final class ClinicalGateTests: XCTestCase {
     func testPoliceAndSedationAndMonitoringGates() {

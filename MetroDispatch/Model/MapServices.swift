@@ -190,7 +190,7 @@ actor MapServices {
     }
 }
 
-private final class RequestHolder {
+private final class RequestHolder: @unchecked Sendable {
     var geocoder: CLGeocoder?
     var search: MKLocalSearch?
     var directions: MKDirections?

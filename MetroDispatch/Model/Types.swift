@@ -247,6 +247,8 @@ struct CrewMember: Identifiable, Hashable {
     var leaveSick: Double = 5
     var leaveCarer: Double = 2
     var leaveStudy: Double = 2
+    var skill: Double = 72
+    var offUntil: Double = 0
 }
 
 struct Vehicle: Identifiable, Hashable {
@@ -326,6 +328,10 @@ struct Incident: Identifiable, Hashable {
     var sedationAuthorised: Bool = false
     var staged: Bool = false
     var countedBed: Bool = false
+    var policeRequestedAt: Double? = nil
+    var policeEta: Double = 0
+    var sedationFailed: Bool = false
+    var sedationBonus: Double = 0
 }
 
 struct CoronerEvent: Codable, Hashable, Identifiable {
@@ -531,6 +537,8 @@ struct GameState: Hashable {
     var guardAskPurchase: Double = 80_000
     var guardHeadcount: Int = 24
     var playerControl: Bool = true
+    var themeIndex: Int = 0
+    var returns: [ReturnRisk] = []
 
     static func fresh() -> GameState {
         let start = 7.0 * 3600

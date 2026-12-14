@@ -655,12 +655,7 @@ struct ToolsScreen: View {
                 case .manager: ManagerScreen()
                 case .roster: RosterScreen()
                 case .monitor: MonitorScreen()
-                case .crew:
-                    ScrollView {
-                        CrewPanel()
-                        FleetPanel()
-                    }
-                    .background(ConsoleColor.bg)
+                case .crew: CrewPanel()
                 }
             }
         }
@@ -735,9 +730,7 @@ struct SettingsScreen: View {
                     }
                     .pickerStyle(.segmented)
                     Button(ThemeCatalog.palette(for: game.themeIndex).name) {
-                        game.themeIndex = (game.themeIndex + 1) % 75
-                        ThemeStore.index = game.themeIndex
-                        game.poke()
+                        game.setTheme((game.themeIndex + 1) % 75)
                     }
                     .buttonStyle(.bordered)
                     .tint(ConsoleColor.amber)
@@ -1124,6 +1117,20 @@ struct IncidentDetailSheet: View {
     }
 }
 
+struct FleetBoard: View {
+    @EnvironmentObject private var game: GameStore
+
+    var body: some View {
+        VStack(spacing: 0) {
+            UnitList()
+            if let id = game.selectedUnitId {
+                UnitCard(unitId: id)
+            }
+        }
+        .background(ConsoleColor.bg.ignoresSafeArea())
+    }
+}
+
 struct CommandTabBar: View {
     @Binding var tab: Desk
     var badge: Int
@@ -1133,6 +1140,7 @@ struct CommandTabBar: View {
         (.radio, "Radio", "antenna.radiowaves.left.and.right"),
         (.search, "Search", "magnifyingglass"),
         (.reports, "Reports", "doc.text"),
+        (.fleet, "Fleet", "cross.case.fill"),
         (.tools, "Tools", "square.grid.2x2.fill")
     ]
 

@@ -52,12 +52,9 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: MetroDispatch/Engine
-        excludes:
-          - CoronerRules.swift
-      - path: MetroDispatch/Model/Types.swift
-      - path: MetroDispatch/Model/OpsModels.swift
       - path: MetroDispatchTests
+    dependencies:
+      - target: PSCoreEMS
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -66,8 +63,6 @@ targets:
         CODE_SIGNING_ALLOWED: YES
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
-        TEST_HOST: ""
-        BUNDLE_LOADER: ""
   PSCoreWidget:
     type: app-extension
     platform: iOS

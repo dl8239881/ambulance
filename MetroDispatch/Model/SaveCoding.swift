@@ -1,8 +1,20 @@
 import Foundation
 
+enum SaveLog {
+    static func note(_ message: String) {
+        print("PSCore save field: \(message)")
+    }
+}
+
 private extension KeyedDecodingContainer {
     func take<T: Decodable>(_ key: Key, _ fallback: T) -> T {
-        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+        do {
+            if let value = try decodeIfPresent(T.self, forKey: key) { return value }
+            return fallback
+        } catch {
+            SaveLog.note("\(key.stringValue) could not be read (\(error)). Using the default.")
+            return fallback
+        }
     }
 }
 
@@ -61,7 +73,7 @@ extension Hospital: Codable {
 extension CrewMember: Codable {
     enum Key: String, CodingKey {
         case id, name, role, hourly, fatigue, hired, onDuty, overtime, unitId, shiftEndsAt, fedAt
-        case sick, onLeave, leaveAnnual, leaveSick, leaveCarer, leaveStudy
+        case sick, onLeave, leaveAnnual, leaveSick, leaveCarer, leaveStudy, skill, offUntil
     }
 
     init(from decoder: Decoder) throws {
@@ -83,6 +95,8 @@ extension CrewMember: Codable {
         leaveSick = c.take(.leaveSick, 5)
         leaveCarer = c.take(.leaveCarer, 2)
         leaveStudy = c.take(.leaveStudy, 2)
+        skill = c.take(.skill, 72)
+        offUntil = c.take(.offUntil, 0)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -104,6 +118,8 @@ extension CrewMember: Codable {
         try c.encode(leaveSick, forKey: .leaveSick)
         try c.encode(leaveCarer, forKey: .leaveCarer)
         try c.encode(leaveStudy, forKey: .leaveStudy)
+        try c.encode(skill, forKey: .skill)
+        try c.encode(offUntil, forKey: .offUntil)
     }
 }
 
@@ -187,6 +203,7 @@ extension Incident: Codable {
         case emergency, prank, outcome, waitMinutes, supportUnitIds, patientCount, complaint
         case deceased, deathSuspected, lifeExtinctAt, reportableDeath, coronerCaseId
         case suicidal, violent, policeRequested, policeOnScene, sedationAuthorised, staged, countedBed
+        case policeRequestedAt, policeEta, sedationFailed, sedationBonus
     }
 
     init(from decoder: Decoder) throws {
@@ -236,6 +253,10 @@ extension Incident: Codable {
         sedationAuthorised = c.take(.sedationAuthorised, false)
         staged = c.take(.staged, false)
         countedBed = c.take(.countedBed, false)
+        policeRequestedAt = try c.decodeIfPresent(Double.self, forKey: .policeRequestedAt)
+        policeEta = c.take(.policeEta, 0)
+        sedationFailed = c.take(.sedationFailed, false)
+        sedationBonus = c.take(.sedationBonus, 0)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -285,6 +306,10 @@ extension Incident: Codable {
         try c.encode(sedationAuthorised, forKey: .sedationAuthorised)
         try c.encode(staged, forKey: .staged)
         try c.encode(countedBed, forKey: .countedBed)
+        try c.encodeIfPresent(policeRequestedAt, forKey: .policeRequestedAt)
+        try c.encode(policeEta, forKey: .policeEta)
+        try c.encode(sedationFailed, forKey: .sedationFailed)
+        try c.encode(sedationBonus, forKey: .sedationBonus)
     }
 }
 
@@ -298,7 +323,7 @@ extension GameState: Codable {
         case coronerCases, coronerStaff, coronerApplicants, periodCoronerGood, periodCoronerMiss
         case nurses, nurseApplicants, secondments, lastShiftHour, handoverDue, handoverChecked, fortnightRent, loans
         case monitors, manager, managerMode, approvals, managerFeed, spendThisFortnight
-        case guardSpendLimit, guardAskHire, guardAskPurchase, guardHeadcount, playerControl
+        case guardSpendLimit, guardAskHire, guardAskPurchase, guardHeadcount, playerControl, themeIndex, returns
     }
 
     init(from decoder: Decoder) throws {
@@ -365,6 +390,8 @@ extension GameState: Codable {
         guardAskPurchase = c.take(.guardAskPurchase, 80_000)
         guardHeadcount = c.take(.guardHeadcount, 24)
         playerControl = c.take(.playerControl, true)
+        themeIndex = c.take(.themeIndex, 0)
+        returns = c.take(.returns, [])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -431,5 +458,7 @@ extension GameState: Codable {
         try c.encode(guardAskPurchase, forKey: .guardAskPurchase)
         try c.encode(guardHeadcount, forKey: .guardHeadcount)
         try c.encode(playerControl, forKey: .playerControl)
+        try c.encode(themeIndex, forKey: .themeIndex)
+        try c.encode(returns, forKey: .returns)
     }
 }

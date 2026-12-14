@@ -73,7 +73,7 @@ struct CallQueueStrip: View {
                         }
                         .padding(10)
                         .frame(width: 180, alignment: .leading)
-                        .commandCard()
+                        .keyGlass()
                     }
                 }
                 .padding(.horizontal, 12)
@@ -118,12 +118,7 @@ struct HandoverSheet: View {
     @EnvironmentObject private var game: GameStore
 
     var body: some View {
-        let items = HandoverRules.checklist(
-            openIncidents: game.state.incidents.filter { $0.status.isOpen }.count,
-            monitored: game.state.monitors.filter(\.active).count,
-            coronerOpen: game.state.coronerCases.filter { $0.status != "closed" }.count,
-            unitsCommitted: game.state.vehicles.filter { $0.status.committed }.count
-        )
+        let items = game.handoverItems()
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Shift handover").font(.system(size: 28, weight: .bold))
@@ -243,10 +238,7 @@ struct RosterScreen: View {
                 ForEach(game.state.secondments) { trip in
                     Text("\(trip.personName) · \(trip.phase) · \(trip.destination)").font(.system(size: 13))
                 }
-                if let person = game.state.crew.first(where: \.hired) {
-                    Button("Send \(person.name) to Royal Perth") { game.startSecondment(personId: person.id, destination: "Royal Perth") }
-                        .buttonStyle(.bordered)
-                }
+                SecondmentForm()
             }
             .padding(16)
         }
@@ -293,6 +285,39 @@ struct MonitorScreen: View {
         .background(ConsoleColor.bg.ignoresSafeArea())
         .navigationTitle("Monitoring")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct SecondmentForm: View {
+    @EnvironmentObject private var game: GameStore
+    @State private var personId = ""
+    @State private var hospital = "Geraldton Hospital"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Send someone").font(.system(size: 16, weight: .bold))
+            Picker("Staff", selection: $personId) {
+                Text("Choose").tag("")
+                ForEach(game.state.crew.filter(\.hired)) { person in
+                    Text(person.name).tag(person.id)
+                }
+                ForEach(game.state.nurses.filter(\.hired)) { nurse in
+                    Text(nurse.name).tag(nurse.id)
+                }
+            }
+            Picker("Hospital", selection: $hospital) {
+                ForEach(game.state.hospitals) { site in
+                    Text(site.name).tag(site.name)
+                }
+                Text("Geraldton Hospital").tag("Geraldton Hospital")
+            }
+            Button("Depart") {
+                guard !personId.isEmpty else { return }
+                game.startSecondment(personId: personId, destination: hospital)
+            }
+            .buttonStyle(.bordered)
+            .disabled(personId.isEmpty)
+        }
     }
 }
 

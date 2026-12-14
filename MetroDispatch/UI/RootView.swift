@@ -6,7 +6,6 @@ struct RootView: View {
 
     var body: some View {
         let _ = game.revision
-        let _ = applyTheme(game.themeIndex)
         ZStack(alignment: .bottom) {
             ConsoleColor.bg.ignoresSafeArea()
             if game.carMode, game.state.place != nil {
@@ -19,6 +18,7 @@ struct RootView: View {
                     case .search: SearchScreen()
                     case .reports: ReportsScreen()
                     case .tools: ToolsScreen()
+                    case .fleet: FleetBoard()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -26,22 +26,53 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .sheet(isPresented: Binding(get: { game.createOpen }, set: { game.createOpen = $0 })) {
-            CreateIncidentSheet().environmentObject(game)
+        .onAppear { ThemeStore.index = game.themeIndex }
+        .onChange(of: game.themeIndex) { value in
+            ThemeStore.index = value
         }
-        .sheet(isPresented: Binding(get: { game.detailOpen }, set: { game.detailOpen = $0 })) {
-            IncidentDetailSheet(callId: game.selectedCallId ?? "").environmentObject(game)
+        .sheet(item: sheetBinding) { sheet in
+            sheetView(sheet)
+                .environmentObject(game)
+                .onAppear {
+                    if sheet == .funding || sheet == .handover { game.pauseForOverlay(true) }
+                }
+                .onDisappear {
+                    if sheet == .handover && game.state.handoverDue { game.skipHandover() }
+                    game.pauseForOverlay(false)
+                }
         }
-        .sheet(isPresented: Binding(get: { game.fundingOpen }, set: { game.fundingOpen = $0 })) {
-            FundingReportSheet().environmentObject(game)
-        }
-        .sheet(isPresented: Binding(get: { game.state.handoverDue }, set: { game.state.handoverDue = $0 })) {
-            HandoverSheet().environmentObject(game)
+    }
+
+    private var sheetBinding: Binding<DeskSheet?> {
+        Binding(
+            get: {
+                if game.state.handoverDue { return .handover }
+                if game.fundingOpen { return .funding }
+                if game.detailOpen { return .detail }
+                if game.createOpen { return .create }
+                return nil
+            },
+            set: { next in
+                game.fundingOpen = next == .funding
+                game.detailOpen = next == .detail
+                game.createOpen = next == .create
+                if next != .handover && game.state.handoverDue { game.skipHandover() }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func sheetView(_ sheet: DeskSheet) -> some View {
+        switch sheet {
+        case .create: CreateIncidentSheet()
+        case .detail: IncidentDetailSheet(callId: game.selectedCallId ?? "")
+        case .funding: FundingReportSheet()
+        case .handover: HandoverSheet()
         }
     }
 }
 
-private func applyTheme(_ index: Int) -> Int {
-    ThemeStore.index = index
-    return index
+enum DeskSheet: String, Identifiable {
+    case create, detail, funding, handover
+    var id: String { rawValue }
 }

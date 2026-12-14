@@ -125,7 +125,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         if focus == .all || focus == .units {
         for unit in game.state.vehicles {
             let key = "u-\(unit.id)"
-            let pin = upsert(key: key, modelId: unit.id, kind: "unit", coordinate: cl(unit.coordinate), glyph: "cross.case.fill", tint: UIColor(red: 0.29, green: 0.55, blue: 0.98, alpha: 1), map: map)
+            let pin = upsert(key: key, modelId: unit.id, kind: "unit", coordinate: cl(unit.coordinate), glyph: "cross.case.fill", tint: UIColor(ThemeStore.palette.accent), map: map)
             pin.heading = unit.heading
             pin.lights = unit.code == 1 && (unit.status == .enroute || unit.status == .transporting)
             pin.status = unit.status
@@ -209,9 +209,8 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
         guard let route = overlay as? RouteOverlay else { return MKOverlayRenderer(overlay: overlay) }
         let renderer = MKPolylineRenderer(polyline: route.polyline)
-        renderer.strokeColor = route.traveled
-            ? UIColor(white: 1, alpha: 0.35)
-            : UIColor(red: 1, green: 0.22, blue: 0.32, alpha: 0.95)
+        let accent = UIColor(ThemeStore.palette.accent)
+        renderer.strokeColor = route.traveled ? accent.withAlphaComponent(0.35) : accent.withAlphaComponent(0.95)
         renderer.lineWidth = 5
         renderer.lineCap = .round
         renderer.lineJoin = .round

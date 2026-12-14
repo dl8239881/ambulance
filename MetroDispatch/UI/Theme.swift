@@ -54,8 +54,8 @@ enum ConsoleColor {
     static var gloss: Color { Color.white.opacity(0.82) }
     static var teal: Color { ThemeStore.palette.ok }
     static var muted: Color { Color.white.opacity(0.56) }
-    static var danger: Color { ThemeStore.palette.danger }
-    static var ok: Color { ThemeStore.palette.ok }
+    static var danger: Color { Color(red: 0.96, green: 0.27, blue: 0.30) }
+    static var ok: Color { Color(red: 0.18, green: 0.78, blue: 0.44) }
     static var unitBlue: Color { ThemeStore.palette.accent }
 
     static func priority(_ priority: Priority) -> Color {
@@ -87,7 +87,9 @@ private struct CommandGlass: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
-            content.glassEffect(.regular.tint(ThemeStore.palette.glass.opacity(0.45)), in: shape)
+            GlassEffectContainer {
+                content.glassEffect(.regular.tint(ThemeStore.palette.glass.opacity(0.45)), in: shape)
+            }
         } else {
             content.background(.ultraThinMaterial, in: shape)
         }
@@ -99,6 +101,10 @@ private struct CommandGlass: ViewModifier {
 
 extension View {
     func commandCard() -> some View {
+        background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    func keyGlass() -> some View {
         modifier(CommandGlass())
     }
 
@@ -175,7 +181,7 @@ struct WorkflowRail: View {
 }
 
 enum Desk: Hashable {
-    case dispatch, radio, search, reports, tools
+    case dispatch, radio, search, reports, tools, fleet
 }
 
 enum MapFocus: String, CaseIterable, Identifiable {
