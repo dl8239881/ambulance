@@ -1,6 +1,6 @@
 import Foundation
 
-enum VehicleClass: String, CaseIterable, Identifiable {
+enum VehicleClass: String, CaseIterable, Identifiable, Hashable {
     case ptv, bls, mica, bariatric, rural, rapid, mci, supervisor
     var id: String { rawValue }
     var title: String {
@@ -30,7 +30,7 @@ enum VehicleClass: String, CaseIterable, Identifiable {
     }
 }
 
-enum ChassisMake: String, CaseIterable, Identifiable {
+enum ChassisMake: String, CaseIterable, Identifiable, Hashable {
     case sprinter, crafter, transit, landcruiser, ducato
     var id: String { rawValue }
     var title: String {
@@ -80,7 +80,7 @@ enum ChassisMake: String, CaseIterable, Identifiable {
     }
 }
 
-enum FitTier: String, CaseIterable, Identifiable {
+enum FitTier: String, CaseIterable, Identifiable, Hashable {
     case basic, standard, advanced, latest
     var id: String { rawValue }
     var title: String {
@@ -109,7 +109,7 @@ enum FitTier: String, CaseIterable, Identifiable {
     }
 }
 
-enum BuildingKind: String, CaseIterable, Identifiable {
+enum BuildingKind: String, CaseIterable, Identifiable, Hashable {
     case subcentre, station, superstation, dispatch, hub, accommodation, workshop
     var id: String { rawValue }
     var title: String {

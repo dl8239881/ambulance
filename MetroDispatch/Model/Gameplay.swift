@@ -398,8 +398,8 @@ extension GameStore {
     private func averageSkill(for unitId: String?) -> Double {
         let crew = state.crew.filter { $0.unitId == unitId && $0.onDuty }
         let desk = state.dispatchers.filter(\.onDuty).map(\.skill)
-        let crewScore = crew.isEmpty ? 55 : 70
-        let deskScore = desk.isEmpty ? 50 : desk.reduce(0, +) / Double(desk.count)
+        let crewScore = crew.isEmpty ? 55.0 : 70.0
+        let deskScore = desk.isEmpty ? 50.0 : desk.reduce(0, +) / Double(desk.count)
         return (crewScore + deskScore) / 2
     }
 
