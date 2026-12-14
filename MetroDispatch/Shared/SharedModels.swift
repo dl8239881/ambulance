@@ -55,7 +55,7 @@ struct BoardSnapshot: Codable, Hashable {
 }
 
 enum BoardStore {
-    static let suite = "group.app.metroambulancedispatch.game"
+    static let suite = "group.app.pscore.ems"
     static let key = "metro.board"
 
     static func write(_ snapshot: BoardSnapshot) {

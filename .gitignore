@@ -9,6 +9,8 @@ Payload/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 MetroDispatch.xcodeproj/
+PSCoreEMS.xcodeproj/
+*.xcodeproj/
 xcuserdata/
 *.moved-aside
 *.xcuserstate

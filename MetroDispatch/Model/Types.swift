@@ -122,10 +122,87 @@ enum CrewRole: String, Codable, Hashable {
 enum CallStatus: String, Codable, Hashable {
     case pending
     case assigned
+    case enroute
     case onscene
     case transporting
     case athospital
+    case returning
     case closed
+    case archived
+
+    var label: String {
+        switch self {
+        case .pending: return "Active"
+        case .assigned: return "Dispatched"
+        case .enroute: return "En route"
+        case .onscene: return "On scene"
+        case .transporting: return "Transport"
+        case .athospital: return "At hospital"
+        case .returning: return "Returning"
+        case .closed: return "Resolved"
+        case .archived: return "Archived"
+        }
+    }
+
+    var isOpen: Bool {
+        switch self {
+        case .closed, .archived: return false
+        default: return true
+        }
+    }
+
+    /// Order along the desk workflow. Pending sits before Dispatched.
+    var rank: Int {
+        switch self {
+        case .pending: return 0
+        case .assigned: return 1
+        case .enroute: return 2
+        case .onscene: return 3
+        case .transporting, .athospital: return 4
+        case .returning: return 5
+        case .closed: return 6
+        case .archived: return 7
+        }
+    }
+}
+
+enum BoardMapStyle: String, CaseIterable, Identifiable, Hashable {
+    case muted
+    case standard
+    case satellite
+    case hybrid
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .muted: return "Muted"
+        case .standard: return "Standard"
+        case .satellite: return "Satellite"
+        case .hybrid: return "Hybrid"
+        }
+    }
+}
+
+struct FeedChannel: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var detail: String
+    var reported: Date
+
+    static let defaults: [FeedChannel] = [
+        FeedChannel(id: "ems", name: "EMS Primary", detail: "Channel idle", reported: Date()),
+        FeedChannel(id: "tac", name: "EMS Tactical", detail: "Channel idle", reported: Date()),
+        FeedChannel(id: "fire", name: "Fire Dispatch", detail: "Channel idle", reported: Date()),
+        FeedChannel(id: "info", name: "City Info", detail: "Channel idle", reported: Date())
+    ]
+}
+
+struct DeskContact: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var role: String
+    var line: String
 }
 
 enum Priority: Int, Codable, CaseIterable, Hashable {
@@ -206,6 +283,9 @@ struct Incident: Codable, Identifiable, Hashable {
     var responseMinutes: Double?
     var sceneSeconds: Double
     var revenue: Double
+    var linkedId: String?
+    var closedAt: Double?
+    var transported: Bool
 }
 
 struct RadioLine: Codable, Identifiable, Hashable {
@@ -244,6 +324,7 @@ struct GameState: Codable, Hashable {
     var seq: Int
     var started: Bool
     var poiCursor: Int
+    var incidentCounter: Int
 
     static func fresh() -> GameState {
         let start = 7.0 * 3600
@@ -265,7 +346,8 @@ struct GameState: Codable, Hashable {
             wageAcc: 0,
             seq: 1,
             started: false,
-            poiCursor: 0
+            poiCursor: 0,
+            incidentCounter: 1000
         )
     }
 }

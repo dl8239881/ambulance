@@ -3,9 +3,9 @@ import SwiftUI
 struct CallList: View {
     @EnvironmentObject private var game: GameStore
     var body: some View {
-        let open = game.state.incidents.filter { $0.status != .closed }
+        let open = game.state.incidents.filter { $0.status.isOpen }
         if open.isEmpty {
-            Text("The queue is clear. Calls drop in at real addresses as the shift runs. Game time is faster than the clock on the wall.")
+            Text("The board is clear. Calls drop in at real addresses as the shift runs, or open one from the desk. Game time is faster than the clock on the wall.")
                 .foregroundColor(ConsoleColor.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -17,14 +17,13 @@ struct CallList: View {
                                 Text(call.priority.short).foregroundColor(ConsoleColor.priority(call.priority)).frame(width: 32)
                                 VStack(alignment: .leading) {
                                     Text("\(call.number) · \(call.type)").font(.custom("AvenirNext-DemiBold", size: 15))
-                                    Text("\(call.address) · \(call.status.rawValue)").font(.system(size: 12)).foregroundColor(ConsoleColor.muted).lineLimit(2)
+                                    Text("\(call.address) · \(call.status.label)").font(.system(size: 12)).foregroundColor(ConsoleColor.muted).lineLimit(2)
                                 }
                                 Spacer()
                             }
                             .padding(10)
                             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                            .background(Color.black.opacity(0.25))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .commandCard()
                         }
                         .buttonStyle(.plain)
                     }
@@ -49,7 +48,11 @@ struct CallCard: View {
                     Text(call.address).foregroundColor(ConsoleColor.muted)
                     Text("Patient \(call.patientName), \(call.patientAge)\(call.patientSex == "child" ? "" : ", \(call.patientSex)")")
                     Text("Caller \(call.caller)")
-                    Text("Status \(call.status.rawValue)")
+                    Text("Status \(call.status.label)\(call.priority == .p1 ? " · Critical" : "")")
+                    WorkflowRail(status: call.status)
+                    if let linked = call.linkedId, let other = game.state.incidents.first(where: { $0.id == linked }) {
+                        Text("Related \(other.number) · \(other.type)").foregroundColor(ConsoleColor.gloss)
+                    }
                     if let minutes = call.responseMinutes {
                         Text(String(format: "Response %.1f min / target %.0f:00", minutes, call.priority.targetMinutes))
                     } else {
@@ -58,15 +61,26 @@ struct CallCard: View {
                     Text(call.transcript)
                         .padding(10)
                         .background(Color.black.opacity(0.3))
-                        .overlay(Rectangle().frame(width: 3).foregroundColor(ConsoleColor.teal), alignment: .leading)
-                    if call.status == .pending {
+                        .overlay(Rectangle().frame(width: 3).foregroundColor(ConsoleColor.accent), alignment: .leading)
+                    if call.status.isOpen {
+                        Text("Triage").font(.system(size: 12, weight: .bold)).foregroundColor(ConsoleColor.muted)
                         HStack {
                             ForEach(Priority.allCases, id: \.self) { priority in
                                 Button(priority.short) { game.setPriority(call.id, priority) }
                                     .buttonStyle(.bordered)
-                                    .tint(call.priority == priority ? ConsoleColor.gold : ConsoleColor.muted)
+                                    .tint(call.priority == priority ? ConsoleColor.accent : ConsoleColor.muted)
                             }
                         }
+                        let others = game.state.incidents.filter { $0.id != call.id && $0.status.isOpen }
+                        if !others.isEmpty {
+                            Menu("Link related") {
+                                ForEach(others) { other in
+                                    Button("\(other.number) · \(other.type)") { game.linkCalls(call.id, other.id) }
+                                }
+                            }
+                        }
+                    }
+                    if call.status == .pending {
                         if let chosen {
                             Button("Assign \(chosen.callsign) · code \(call.priority.rawValue <= 2 ? 1 : 2)") {
                                 game.assign(call: call.id, unit: chosen.id, code: call.priority.rawValue <= 2 ? 1 : 2)
@@ -93,8 +107,13 @@ struct CallCard: View {
                         Button("Transport to hospital") { game.chooseTransport(call: call.id, yes: true) }.buttonStyle(.borderedProminent)
                         Button("Treat and release") { game.chooseTransport(call: call.id, yes: false) }.buttonStyle(.bordered)
                     }
-                    if call.status != .pending && call.status != .closed {
+                    if call.status.isOpen && call.status != .pending && call.status != .returning {
                         Button("Stand down") { game.standDown(call: call.id) }.foregroundColor(ConsoleColor.danger)
+                    }
+                    if call.status == .closed {
+                        Button("Archive") { game.archiveCall(call.id) }
+                            .buttonStyle(.bordered)
+                            .tint(ConsoleColor.accent)
                     }
                     if let hospital = call.hospitalName { Text("Destination: \(hospital)").foregroundColor(ConsoleColor.muted) }
                 }
@@ -121,8 +140,7 @@ struct UnitList: View {
                         }
                         .padding(10)
                         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .background(Color.black.opacity(0.25))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .commandCard()
                     }
                     .buttonStyle(.plain)
                 }
@@ -216,38 +234,6 @@ struct UnitCard: View {
     }
 }
 
-struct RadioPanel: View {
-    @EnvironmentObject private var game: GameStore
-    private let phrases = ["Copy that.", "Priority traffic, hold the air.", "Confirm status.", "Scene is safe, continue."]
-
-    var body: some View {
-        VStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(phrases, id: \.self) { phrase in
-                        Button(phrase) { game.ptt(phrase) }.buttonStyle(.bordered)
-                    }
-                }
-            }
-            Button("PTT") { game.ptt("All units, status check.") }
-                .font(.custom("AvenirNext-DemiBold", size: 18))
-                .frame(width: 84, height: 84)
-                .background(Circle().stroke(ConsoleColor.gold, lineWidth: 3))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(game.state.radio) { line in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(GameClock.text(line.time)).font(.system(size: 11, design: .monospaced)).foregroundColor(ConsoleColor.gold)
-                            Text(line.text).foregroundColor(line.kind == "rx" ? ConsoleColor.teal : ConsoleColor.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct CrewPanel: View {
     @EnvironmentObject private var game: GameStore
     var body: some View {
@@ -290,6 +276,20 @@ struct FleetPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                Text("Map style")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(ConsoleColor.muted)
+                Picker("Map style", selection: Binding(get: { game.mapStyle }, set: { game.setMapStyle($0) })) {
+                    ForEach(BoardMapStyle.allCases) { style in
+                        Text(style.label).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Button(game.showUserLocation ? "My location on" : "Show my location") { game.toggleUserLocation() }
+                    .buttonStyle(.bordered)
+                    .tint(ConsoleColor.accent)
+                Text("Siri shortcut: “Create an incident in PSCore EMS.” A free sideload often cannot register Siri. New incident on the Incidents tab does the same thing inside the game.")
+                    .font(.system(size: 13)).foregroundColor(ConsoleColor.muted)
                 Text("Jobs pay when a crew clears. Wages tick with game time. Code 2 follows the router's expected travel time. Code 1 is faster and shows lights.")
                     .font(.system(size: 13)).foregroundColor(ConsoleColor.muted)
                 ForEach(UnitKind.allCases, id: \.self) { kind in
@@ -336,6 +336,8 @@ struct FleetPanel: View {
                 let onTarget = kpis.responses == 0 ? 0 : Int((100.0 * Double(kpis.onTarget) / Double(kpis.responses)).rounded())
                 Text("On target \(onTarget)% · jobs \(kpis.jobs) · payroll \(GameClock.money(kpis.payroll)) · fuel \(GameClock.money(kpis.fuelCost)) · workshop \(GameClock.money(kpis.maintenance)) · revenue \(GameClock.money(kpis.revenue))")
                     .font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
+                Text("PSCore EMS is a game. It is not a real emergency service and is not affiliated with any ambulance service, government agency, or equipment manufacturer. CarPlay, the home-screen widget, Live Activities, and remote push need signing this unsigned build does not have. They stay quiet instead of crashing.")
+                    .font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
                 if let error = game.loadError { Text(error).foregroundColor(ConsoleColor.danger) }
             }
         }
@@ -346,15 +348,15 @@ struct VehicleDisplay: View {
     @EnvironmentObject private var game: GameStore
 
     var body: some View {
-        let open = game.state.incidents.filter { $0.status != .closed }
+        let open = game.state.incidents.filter { $0.status.isOpen }
         let call = open.first { $0.id == game.selectedCallId } ?? open.first
         let unit = game.state.vehicles.first { $0.id == game.selectedUnitId } ?? call.flatMap { game.recommendUnit(for: $0.id) }
         let top = game.summary()
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                BadgeMark(size: 40)
+                PSWordmark(mark: 40)
                 VStack(alignment: .leading) {
-                    Text("Metro Dispatch").font(.custom("AvenirNext-DemiBold", size: 22))
+                    Text("PSCore EMS").font(.system(size: 22, weight: .heavy, design: .rounded))
                     Text("\(game.state.place?.name ?? "") · \(GameClock.text(game.state.simSeconds)) · \(GameClock.money(game.state.money))")
                         .foregroundColor(ConsoleColor.muted)
                 }
@@ -376,8 +378,9 @@ struct VehicleDisplay: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                             .padding(8)
-                            .background(call?.id == item.id ? ConsoleColor.line : Color.black.opacity(0.25))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .background(call?.id == item.id ? ConsoleColor.accent.opacity(0.35) : Color.white.opacity(0.04))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.12)))
                         }
                         .buttonStyle(.plain)
                     }
@@ -395,8 +398,9 @@ struct VehicleDisplay: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                             .padding(8)
-                            .background(unit?.id == item.id ? ConsoleColor.line : Color.black.opacity(0.25))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .background(unit?.id == item.id ? ConsoleColor.accent.opacity(0.35) : Color.white.opacity(0.04))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.12)))
                         }
                         .buttonStyle(.plain)
                     }
@@ -411,10 +415,8 @@ struct VehicleDisplay: View {
                 .buttonStyle(.borderedProminent)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .disabled(call == nil || call?.status != .pending || unit == nil || unit?.status != .available)
-                Button("PTT") { game.ptt("All units, status check.") }
-                    .font(.custom("AvenirNext-DemiBold", size: 16))
-                    .frame(width: 72, height: 72)
-                    .background(Circle().stroke(ConsoleColor.gold, lineWidth: 3))
+                PTTButton()
+                PanicButton()
             }
             if let call, call.status == .pending {
                 HStack {
@@ -423,7 +425,7 @@ struct VehicleDisplay: View {
                     }
                 }
             }
-            Text("Vehicle display for the phone. The same board is offered to CarPlay when Apple has granted that entitlement. Game only — not a real service.")
+            Text("Vehicle display for the phone. CarPlay gets the same board only after Apple grants that entitlement. Game only — not a real service.")
                 .font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
         }
         .padding()

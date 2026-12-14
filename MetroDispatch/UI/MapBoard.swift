@@ -18,7 +18,7 @@ struct MapBoard: UIViewRepresentable {
         map.isRotateEnabled = false
         map.isPitchEnabled = false
         map.pointOfInterestFilter = .includingAll
-        map.layoutMargins = UIEdgeInsets(top: 120, left: 10, bottom: 200, right: 10)
+        map.layoutMargins = UIEdgeInsets(top: 16, left: 10, bottom: 220, right: 10)
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
@@ -53,8 +53,10 @@ final class BoardPin: NSObject, MKAnnotation {
     @objc dynamic var coordinate: CLLocationCoordinate2D
     var heading: CLLocationDirection = 0
     var lights = false
+    var critical = false
     var status: UnitStatus = .available
     var glyph = ""
+    var plate = ""
     var tint = UIColor.white
 
     init(pinId: String, kind: String, coordinate: CLLocationCoordinate2D) {
@@ -81,6 +83,9 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
 
     func sync(game: GameStore, map: MKMapView) {
         self.map = map
+        let desired = mapType(game.mapStyle)
+        if map.mapType != desired { map.mapType = desired }
+        map.showsUserLocation = game.showUserLocation
         var wanted = Set<String>()
         for station in game.state.stations {
             let key = "st-\(station.id)"
@@ -96,9 +101,19 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
             upsert(key: key, modelId: hospital.id, kind: "hospital", coordinate: cl(hospital.coordinate), glyph: "H", tint: UIColor(red: 0.4, green: 0.91, blue: 0.98, alpha: 1), map: map)
             wanted.insert(key)
         }
-        for call in game.state.incidents where call.status != .closed {
+        for call in game.state.incidents where call.status.isOpen {
             let key = "c-\(call.id)"
-            upsert(key: key, modelId: call.id, kind: "call", coordinate: cl(call.coordinate), glyph: call.priority.short, tint: priorityColor(call.priority), map: map)
+            upsert(
+                key: key,
+                modelId: call.id,
+                kind: "call",
+                coordinate: cl(call.coordinate),
+                glyph: "\(call.priority.short) \(call.number)",
+                tint: priorityColor(call.priority),
+                plate: "\(call.status.label) · \(call.type)",
+                critical: call.priority == .p1,
+                map: map
+            )
             wanted.insert(key)
         }
         for unit in game.state.vehicles {
@@ -170,6 +185,13 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
             view.configure(pin: pin)
             return view
         }
+        if pin.kind == "call" {
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "cad") as? CADMarkerView
+                ?? CADMarkerView(annotation: pin, reuseIdentifier: "cad")
+            view.annotation = pin
+            view.configure(pin: pin)
+            return view
+        }
         let view = mapView.dequeueReusableAnnotationView(withIdentifier: "dot") as? DotMarkerView
             ?? DotMarkerView(annotation: pin, reuseIdentifier: "dot")
         view.annotation = pin
@@ -181,8 +203,8 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         guard let route = overlay as? RouteOverlay else { return MKOverlayRenderer(overlay: overlay) }
         let renderer = MKPolylineRenderer(polyline: route.polyline)
         renderer.strokeColor = route.traveled
-            ? UIColor(red: 0.24, green: 0.84, blue: 0.55, alpha: 0.95)
-            : UIColor(red: 0.49, green: 0.78, blue: 1, alpha: 0.9)
+            ? UIColor(white: 1, alpha: 0.35)
+            : UIColor(red: 1, green: 0.22, blue: 0.32, alpha: 0.95)
         renderer.lineWidth = 5
         renderer.lineCap = .round
         renderer.lineJoin = .round
@@ -190,20 +212,34 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
     }
 
     @discardableResult
-    private func upsert(key: String, modelId: String, kind: String, coordinate: CLLocationCoordinate2D, glyph: String, tint: UIColor, map: MKMapView) -> BoardPin {
+    private func upsert(key: String, modelId: String, kind: String, coordinate: CLLocationCoordinate2D, glyph: String, tint: UIColor, plate: String = "", critical: Bool = false, map: MKMapView) -> BoardPin {
         if let existing = pins[key] {
             existing.coordinate = coordinate
             existing.glyph = glyph
             existing.tint = tint
+            existing.plate = plate
+            existing.critical = critical
             if let view = map.view(for: existing) as? DotMarkerView { view.configure(pin: existing) }
+            if let view = map.view(for: existing) as? CADMarkerView { view.configure(pin: existing) }
             return existing
         }
         let pin = BoardPin(pinId: modelId, kind: kind, coordinate: coordinate)
         pin.glyph = glyph
         pin.tint = tint
+        pin.plate = plate
+        pin.critical = critical
         pins[key] = pin
         map.addAnnotation(pin)
         return pin
+    }
+
+    private func mapType(_ style: BoardMapStyle) -> MKMapType {
+        switch style {
+        case .muted: return .mutedStandard
+        case .standard: return .standard
+        case .satellite: return .satellite
+        case .hybrid: return .hybrid
+        }
     }
 
     private func drawRoutes(game: GameStore, map: MKMapView) {
@@ -324,19 +360,60 @@ final class DotMarkerView: MKAnnotationView {
     required init?(coder: NSCoder) { return nil }
 
     func configure(pin: BoardPin) {
-        backgroundColor = pin.tint
+        backgroundColor = UIColor(red: 0.05, green: 0.02, blue: 0.04, alpha: 0.94)
         label.text = pin.glyph
-        layer.borderWidth = pin.kind == "call" ? 0 : 0
-        if pin.kind == "call" && !UIAccessibility.isReduceMotionEnabled {
+        label.textColor = pin.tint
+        layer.borderWidth = 1.5
+        layer.borderColor = pin.tint.cgColor
+    }
+}
+
+final class CADMarkerView: MKAnnotationView {
+    private let bar = UIView()
+    private let titleLabel = UILabel()
+    private let detailLabel = UILabel()
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        frame = CGRect(x: 0, y: 0, width: 148, height: 42)
+        centerOffset = CGPoint(x: 0, y: -18)
+        backgroundColor = UIColor(red: 0.05, green: 0.02, blue: 0.04, alpha: 0.94)
+        layer.cornerRadius = 8
+        layer.borderWidth = 1
+        bar.frame = CGRect(x: 0, y: 0, width: 5, height: 42)
+        titleLabel.frame = CGRect(x: 12, y: 3, width: 130, height: 16)
+        titleLabel.font = .systemFont(ofSize: 12, weight: .heavy)
+        titleLabel.textColor = .white
+        detailLabel.frame = CGRect(x: 12, y: 20, width: 130, height: 16)
+        detailLabel.font = .systemFont(ofSize: 10, weight: .medium)
+        detailLabel.textColor = UIColor(white: 0.78, alpha: 1)
+        addSubview(bar)
+        addSubview(titleLabel)
+        addSubview(detailLabel)
+        canShowCallout = false
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func configure(pin: BoardPin) {
+        titleLabel.text = pin.glyph
+        detailLabel.text = pin.plate
+        bar.backgroundColor = pin.tint
+        layer.borderColor = pin.tint.cgColor
+        layer.borderWidth = pin.critical ? 2 : 1
+        if pin.critical && !UIAccessibility.isReduceMotionEnabled {
             if layer.animation(forKey: "pulse") == nil {
-                let pulse = CABasicAnimation(keyPath: "transform.scale")
+                let pulse = CABasicAnimation(keyPath: "opacity")
                 pulse.fromValue = 1
-                pulse.toValue = 1.12
-                pulse.duration = 0.8
+                pulse.toValue = 0.55
+                pulse.duration = 0.7
                 pulse.autoreverses = true
                 pulse.repeatCount = .infinity
                 layer.add(pulse, forKey: "pulse")
             }
+        } else if !pin.critical {
+            layer.removeAnimation(forKey: "pulse")
         }
     }
 }

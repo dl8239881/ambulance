@@ -1,13 +1,13 @@
 name: Unsigned iOS IPA
 
-# Unsigned MetroDispatch.ipa for sideloading (appdb, Sideloadly, AltStore).
-# Runs after this repo is mirrored to GitHub. CarPlay, the App Group, and the
-# widget need a real Apple provisioning profile; this job does not sign.
+# Unsigned PSCoreEMS.ipa for sideloading (appdb, Sideloadly, AltStore).
+# CarPlay, the App Group, Live Activities, and push need a real provisioning
+# profile. This job does not sign. CODE_SIGNING_ALLOWED stays NO.
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, cursor/pscore-ems-theme-f12b]
 
 jobs:
   ipa:
@@ -22,25 +22,25 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild \
-            -project MetroDispatch.xcodeproj \
-            -scheme MetroDispatch \
+            -project PSCoreEMS.xcodeproj \
+            -scheme PSCoreEMS \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath "$PWD/build/MetroDispatch.xcarchive" \
+            -archivePath "$PWD/build/PSCoreEMS.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
             archive
-          APP="$(find "$PWD/build/MetroDispatch.xcarchive/Products/Applications" -name '*.app' -type d | head -1)"
+          APP="$(find "$PWD/build/PSCoreEMS.xcarchive/Products/Applications" -name '*.app' -type d | head -1)"
           test -n "$APP"
           rm -rf "$PWD/Payload"
           mkdir -p "$PWD/Payload"
           cp -R "$APP" "$PWD/Payload/"
-          zip -qry "$PWD/MetroDispatch-unsigned.ipa" Payload
+          zip -qry "$PWD/PSCoreEMS-unsigned.ipa" Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: MetroDispatch-unsigned-ipa
-          path: MetroDispatch-unsigned.ipa
+          name: PSCoreEMS-unsigned-ipa
+          path: PSCoreEMS-unsigned.ipa
           if-no-files-found: error

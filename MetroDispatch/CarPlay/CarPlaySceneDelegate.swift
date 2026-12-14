@@ -22,16 +22,30 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let hash = "\(board.pending.count)|\(board.top.title)|\(board.units.map(\.status).joined(separator: ","))"
         guard hash != lastHash || lastHash.isEmpty else { return }
         lastHash = hash
-        let calls = CPListTemplate(title: "Calls", sections: [CPListSection(items: callItems(board))])
+        let mapTemplate = CPMapTemplate()
+        mapTemplate.tabTitle = "Map"
+        mapTemplate.tabImage = UIImage(systemName: "map.fill")
+        let styleButton = CPMapButton { _ in
+            GameStore.shared.cycleMapStyle()
+        }
+        styleButton.image = UIImage(systemName: "square.stack.3d.up.fill")
+        mapTemplate.mapButtons = [styleButton]
+        let calls = CPListTemplate(title: "Incidents", sections: [CPListSection(items: callItems(board))])
+        calls.tabTitle = "Incidents"
+        calls.tabImage = UIImage(systemName: "staroflife.fill")
         let units = CPListTemplate(title: "Units", sections: [CPListSection(items: unitItems(board))])
+        units.tabTitle = "Units"
+        units.tabImage = UIImage(systemName: "cross.case.fill")
         let radio = CPListTemplate(title: "Radio", sections: [CPListSection(items: radioItems())])
-        let tabs = CPTabBarTemplate(templates: [calls, units, radio])
+        radio.tabTitle = "Radio"
+        radio.tabImage = UIImage(systemName: "antenna.radiowaves.left.and.right")
+        let tabs = CPTabBarTemplate(templates: [mapTemplate, calls, units, radio])
         interfaceController.setRootTemplate(tabs, animated: true, completion: nil)
     }
 
     private func callItems(_ board: BoardSnapshot) -> [CPListItem] {
         if board.pending.isEmpty {
-            let idle = CPListItem(text: "No calls waiting", detailText: board.place.isEmpty ? "Metro Dispatch" : board.place)
+            let idle = CPListItem(text: "No calls waiting", detailText: board.place.isEmpty ? "PSCore EMS" : board.place)
             idle.handler = { _, done in done() }
             return [idle]
         }

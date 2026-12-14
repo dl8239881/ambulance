@@ -9,7 +9,7 @@ enum LiveBoard {
             Task { await activity.update(content) }
             return
         }
-        let attributes = DispatchAttributes(serviceName: "Metro Ambulance Dispatch")
+        let attributes = DispatchAttributes(serviceName: "PSCore EMS")
         _ = try? Activity.request(attributes: attributes, content: content, pushType: nil)
     }
 }

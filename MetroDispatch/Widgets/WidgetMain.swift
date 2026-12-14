@@ -33,11 +33,11 @@ struct StatusProvider: TimelineProvider {
 
 struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "MetroStatus", provider: StatusProvider()) { entry in
+        StaticConfiguration(kind: "PSCoreStatus", provider: StatusProvider()) { entry in
             StatusView(entry: entry)
         }
-        .configurationDisplayName("Dispatch board")
-        .description("Waiting calls and the unit on the highest priority job.")
+        .configurationDisplayName("PSCore EMS")
+        .description("Waiting calls and the unit on the highest priority fictional job.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
     }
 }
@@ -47,11 +47,14 @@ struct StatusView: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.04, green: 0.07, blue: 0.12)
+            Color(red: 0.02, green: 0.01, blue: 0.02)
             VStack(alignment: .leading, spacing: 4) {
+                Text("PSCORE")
+                    .font(.caption2.weight(.heavy))
+                    .foregroundColor(Color(red: 1, green: 0.22, blue: 0.32))
                 Text(entry.board.top.priority)
                     .font(.headline)
-                    .foregroundColor(Color(red: 0.88, green: 0.76, blue: 0.48))
+                    .foregroundColor(Color(red: 1, green: 0.22, blue: 0.32))
                 Text(entry.board.top.title)
                     .font(.subheadline)
                     .lineLimit(1)
@@ -61,7 +64,7 @@ struct StatusView: View {
                     .lineLimit(2)
                 Text("\(entry.board.pending.count) waiting")
                     .font(.caption2)
-                    .foregroundColor(Color(red: 0.49, green: 0.88, blue: 0.78))
+                    .foregroundColor(Color(red: 0.86, green: 0.78, blue: 0.96))
             }
             .padding(8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -75,7 +78,7 @@ struct DispatchLiveActivity: Widget {
             HStack {
                 Text(context.state.priority)
                     .font(.headline)
-                    .foregroundColor(Color(red: 0.88, green: 0.76, blue: 0.48))
+                    .foregroundColor(Color(red: 1, green: 0.22, blue: 0.32))
                 VStack(alignment: .leading) {
                     Text(context.state.title).font(.headline).lineLimit(1)
                     Text(context.state.detail).font(.caption).lineLimit(2)
@@ -84,7 +87,7 @@ struct DispatchLiveActivity: Widget {
                 Text(Self.eta(context.state.etaSeconds)).font(.headline.monospacedDigit())
             }
             .padding()
-            .activityBackgroundTint(Color(red: 0.04, green: 0.07, blue: 0.12))
+            .activityBackgroundTint(Color(red: 0.02, green: 0.01, blue: 0.02))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Text(context.state.priority) }
