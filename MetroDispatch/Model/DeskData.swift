@@ -111,11 +111,13 @@ struct CareProtocol: Identifiable, Hashable {
     var symbol: String
     var tint: Color
     var pathway: Bool
+    var target: String = "Priority 2"
 }
 
 enum ProtocolLibrary {
     static let entries: [CareProtocol] = [
-        CareProtocol(id: "cp", name: "Chest pain", summary: "12-lead, aspirin check, and early transport if pain persists.", category: "Cardiac", symbol: "heart.fill", tint: ConsoleColor.danger, pathway: true),
+        CareProtocol(id: "vod", name: "Verification of death", summary: "Confirm life extinct, record the time, and decide if the death is reportable.", category: "Coronial", symbol: "clock.fill", tint: ConsoleColor.muted, pathway: true, target: "Priority 2"),
+        CareProtocol(id: "cor", name: "Coronial reporting", summary: "Notify the coroner for sudden, accidental, or uncertified deaths. Stay until handover.", category: "Coronial", symbol: "doc.text.fill", tint: ConsoleColor.amber, pathway: true, target: "Priority 2"),
         CareProtocol(id: "br", name: "Breathing problem", summary: "Posture, oxygen if hypoxic, and a calm count of the rate.", category: "Respiratory", symbol: "lungs.fill", tint: ConsoleColor.unitBlue, pathway: true),
         CareProtocol(id: "st", name: "Suspected stroke", summary: "Face, arm, speech, and time. Transport without delay.", category: "Medical", symbol: "brain.head.profile", tint: Color(red: 0.72, green: 0.45, blue: 1), pathway: true),
         CareProtocol(id: "sz", name: "Seizure", summary: "Protect the head, time the event, and check the airway after.", category: "Medical", symbol: "bolt.fill", tint: ConsoleColor.amber, pathway: true),

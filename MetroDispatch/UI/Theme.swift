@@ -134,75 +134,62 @@ enum MapFocus: String, CaseIterable, Identifiable {
         switch self {
         case .all: return "All"
         case .incidents: return "Incidents"
-        case .units: return "Units"
+        case .units: return "Ambulances"
         case .stations: return "Stations"
         }
     }
 }
 
 enum ServiceRegion: String, CaseIterable, Identifiable {
-    case police, ambulance, fire
+    case geraldton, midwest
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .police: return "WA Police"
-        case .ambulance: return "St John WA"
-        case .fire: return "DFES"
+        case .geraldton: return "Geraldton"
+        case .midwest: return "Mid West"
         }
     }
-    var symbol: String {
-        switch self {
-        case .police: return "shield.fill"
-        case .ambulance: return "cross.case.fill"
-        case .fire: return "flame.fill"
-        }
-    }
-    var tint: Color {
-        switch self {
-        case .police: return Color(red: 0.35, green: 0.55, blue: 1)
-        case .ambulance: return ConsoleColor.ok
-        case .fire: return ConsoleColor.danger
-        }
-    }
+    var symbol: String { "cross.case.fill" }
+    var tint: Color { ConsoleColor.ok }
 }
 
 enum DeskRole: String, CaseIterable, Identifiable {
-    case field, care, logistics, clinical, command
+    case callTaker, dispatcher, clinical, fleet, command
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .field: return "Field Response"
-        case .care: return "Patient Care"
-        case .logistics: return "Logistics"
-        case .clinical: return "Clinical Oversight"
+        case .callTaker: return "Call Taker"
+        case .dispatcher: return "Dispatcher"
+        case .clinical: return "Clinical Hub"
+        case .fleet: return "Fleet & Logistics"
         case .command: return "Station Command"
         }
     }
     var detail: String {
         switch self {
-        case .field: return "Respond to incidents inside the service area."
-        case .care: return "On-scene care and transport decisions."
-        case .logistics: return "Fleet, stations, and supply."
-        case .clinical: return "Triage policy and care pathways."
-        case .command: return "Watch command and unit tasking."
+        case .callTaker: return "Answer 000 calls and confirm the address."
+        case .dispatcher: return "Task ambulances and watch the board."
+        case .clinical: return "Care pathways and triage advice."
+        case .fleet: return "Vehicles, stations, and supply."
+        case .command: return "Watch command for the Geraldton desk."
         }
     }
     var symbol: String {
         switch self {
-        case .field: return "staroflife.fill"
-        case .care: return "cross.case.fill"
-        case .logistics: return "shippingbox.fill"
+        case .callTaker: return "phone.fill"
+        case .dispatcher: return "antenna.radiowaves.left.and.right"
         case .clinical: return "waveform.path.ecg"
+        case .fleet: return "cross.case.fill"
         case .command: return "building.2.fill"
         }
     }
     var tint: Color {
         switch self {
-        case .field: return ConsoleColor.amber
-        case .care: return ConsoleColor.ok
-        case .logistics: return ConsoleColor.unitBlue
+        case .callTaker: return ConsoleColor.amber
+        case .dispatcher: return ConsoleColor.danger
         case .clinical: return Color(red: 0.85, green: 0.35, blue: 0.55)
-        case .command: return Color(red: 0.72, green: 0.48, blue: 1)
+        case .fleet: return ConsoleColor.ok
+        case .command: return ConsoleColor.unitBlue
         }
     }
 }

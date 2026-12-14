@@ -39,19 +39,46 @@ final class RadioAudio {
         guard let format else { return }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            self?.ready = false
+            self?.holding = false
+            if raw == AVAudioSession.InterruptionType.began.rawValue, self?.engine.isRunning == true {
+                self?.player.stop()
+                self?.engine.stop()
+            }
+        })
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.ready = false
+        })
     }
 
+    private var observers: [NSObjectProtocol] = []
+
     func prepare() {
-        guard format != nil, !ready else { return }
+        guard format != nil else { return }
+        if ready, engine.isRunning { return }
+        ready = false
+        AudioMix.configure()
         do {
-            try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-            try AVAudioSession.sharedInstance().setActive(true)
-            try engine.start()
-            player.play()
-            ready = true
+            if engine.isRunning == false {
+                try engine.start()
+            }
+            if player.isPlaying == false {
+                player.play()
+            }
+            ready = engine.isRunning
         } catch {
             ready = false
         }
+    }
+
+    private func ensureRunning() -> Bool {
+        if ready, engine.isRunning { return true }
+        ready = false
+        prepare()
+        return ready && engine.isRunning
     }
 
     func chirp() {
@@ -59,15 +86,14 @@ final class RadioAudio {
         guard now.timeIntervalSince(lastChirp) > 0.28 else { return }
         lastChirp = now
         prepare()
-        guard ready, let format, let buffer = Self.buffer(format: format, tones: [(1900, 0, 0.03, 0.04), (2140, 0.02, 0.07, 0.09), (1680, 0.11, 0.055, 0.06)]) else { return }
+        guard ensureRunning(), let format, let buffer = Self.buffer(format: format, tones: [(1900, 0, 0.03, 0.04), (2140, 0.02, 0.07, 0.09), (1680, 0.11, 0.055, 0.06)]) else { return }
         player.scheduleBuffer(buffer, completionHandler: nil)
     }
 
     /// Key-down click plus a quiet original carrier. Not a manufacturer tone.
     func keyDown() {
-        prepare()
-        guard ready, let format else { return }
-        if holding {
+        guard ensureRunning(), let format else { return }
+        if holding, engine.isRunning {
             player.stop()
             player.play()
             holding = false
@@ -82,9 +108,8 @@ final class RadioAudio {
     }
 
     func keyUp() {
-        prepare()
-        guard ready, let format else { return }
-        if holding {
+        guard ensureRunning(), let format else { holding = false; return }
+        if holding, engine.isRunning {
             player.stop()
             player.play()
             holding = false
@@ -96,10 +121,11 @@ final class RadioAudio {
 
     /// Alternating original tones. Not a copied emergency-vehicle or radio-system alert.
     func panic() {
-        prepare()
-        guard ready, let format else { return }
-        player.stop()
-        player.play()
+        guard ensureRunning(), let format else { return }
+        if engine.isRunning {
+            player.stop()
+            player.play()
+        }
         holding = false
         var tones: [(Double, Double, Double, Double)] = []
         for index in 0..<8 {
@@ -123,7 +149,7 @@ final class RadioAudio {
         default:
             tones = [(620, 0, 0.09, 0.06)]
         }
-        guard ready, let format, let buffer = Self.buffer(format: format, tones: tones) else { return }
+        guard ensureRunning(), let format, let buffer = Self.buffer(format: format, tones: tones) else { return }
         player.scheduleBuffer(buffer, completionHandler: nil)
     }
 

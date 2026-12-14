@@ -28,6 +28,9 @@ struct Hospital: Codable, Identifiable, Hashable {
     var id: String
     var name: String
     var coordinate: Coordinate
+    var beds: Int = 10
+    var occupied: Int = 2
+    var diversion: Bool = false
 }
 
 struct POI: Codable, Identifiable, Hashable {
@@ -63,9 +66,9 @@ enum UnitKind: String, Codable, CaseIterable, Hashable {
 
     var price: Int {
         switch self {
-        case .ambulance: return 22000
-        case .rrv: return 9500
-        case .supervisor: return 14000
+        case .ambulance: return 72_000
+        case .rrv: return 38_000
+        case .supervisor: return 48_000
         }
     }
 }
@@ -193,7 +196,7 @@ struct FeedChannel: Identifiable, Hashable {
     static let defaults: [FeedChannel] = [
         FeedChannel(id: "ems", name: "EMS Primary", detail: "Channel idle", reported: Date()),
         FeedChannel(id: "tac", name: "EMS Tactical", detail: "Channel idle", reported: Date()),
-        FeedChannel(id: "fire", name: "Fire Dispatch", detail: "Channel idle", reported: Date()),
+        FeedChannel(id: "hub", name: "Clinical Hub", detail: "Channel idle", reported: Date()),
         FeedChannel(id: "info", name: "City Info", detail: "Channel idle", reported: Date())
     ]
 }
@@ -288,6 +291,139 @@ struct Incident: Codable, Identifiable, Hashable {
     var transported: Bool
     var emergency: Bool? = nil
     var prank: Bool? = nil
+    var outcome: String? = nil
+    var waitMinutes: Double? = nil
+    var supportUnitIds: [String] = []
+    var patientCount: Int = 1
+    var complaint: String? = nil
+    var deceased: Bool = false
+    var deathSuspected: Bool = false
+    var lifeExtinctAt: Double? = nil
+    var reportableDeath: Bool? = nil
+    var coronerCaseId: String? = nil
+}
+
+struct CoronerEvent: Codable, Hashable, Identifiable {
+    var id: String
+    var step: String
+    var at: Double
+    var actor: String
+}
+
+struct CoronerCase: Codable, Identifiable, Hashable {
+    var id: String
+    var number: String
+    var incidentId: String
+    var name: String
+    var circumstances: String
+    var location: String
+    var openedAt: Double
+    var status: String
+    var manual: Bool
+    var handlerId: String?
+    var handlerName: String?
+    var liaison: Bool
+    var timeline: [CoronerEvent]
+    var nextStepAt: Double
+    var skippedNotify: Bool
+    var crewReleased: Bool
+}
+
+struct CoronerOfficer: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var role: String
+    var skill: Double
+    var speed: Double
+    var accuracy: Double
+    var salary: Double
+    var fatigue: Double
+    var hired: Bool
+    var onDuty: Bool
+    var nightShift: Bool
+    var training: Int
+
+    var liaison: Bool { role == "Liaison" }
+}
+
+struct QueuedCall: Codable, Identifiable, Hashable {
+    var id: String
+    var type: String
+    var priority: Priority
+    var address: String
+    var transcript: String
+    var caller: String
+    var coordinate: Coordinate
+    var needsTransport: Bool
+    var arrivedAt: Double
+    var poiId: String
+    var patientCount: Int
+}
+
+struct Dispatcher: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var skill: Double
+    var speed: Double
+    var accuracy: Double
+    var trait: String
+    var salary: Double
+    var fatigue: Double
+    var hired: Bool
+    var onDuty: Bool
+    var nightShift: Bool
+    var training: Int
+}
+
+struct Nurse: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var role: String
+    var skill: Double
+    var salary: Double
+    var fatigue: Double
+    var hired: Bool
+    var onDuty: Bool
+    var nightShift: Bool
+    var hospitalId: String?
+    var sick: Bool
+}
+
+struct Secondment: Codable, Identifiable, Hashable {
+    var id: String
+    var personId: String
+    var personName: String
+    var kind: String
+    var destination: String
+    var destinationCoordinate: Coordinate
+    var origin: Coordinate
+    var phase: String
+    var mode: String
+    var startedAt: Double
+    var nextAt: Double
+    var kilometers: Double
+}
+
+struct FinanceContract: Codable, Identifiable, Hashable {
+    var id: String
+    var label: String
+    var payment: Double
+    var remaining: Int
+}
+
+struct LedgerLine: Codable, Identifiable, Hashable {
+    var id: String
+    var time: Double
+    var label: String
+    var amount: Double
+}
+
+struct FundingReport: Codable, Identifiable, Hashable {
+    var id: String
+    var time: Double
+    var lines: [FundingLine]
+    var total: Double
+    var note: String
 }
 
 struct RadioLine: Codable, Identifiable, Hashable {
@@ -327,6 +463,38 @@ struct GameState: Codable, Hashable {
     var started: Bool
     var poiCursor: Int
     var incidentCounter: Int
+    var queue: [QueuedCall] = []
+    var dispatchers: [Dispatcher] = []
+    var dispatcherApplicants: [Dispatcher] = []
+    var ledger: [LedgerLine] = []
+    var fundingReports: [FundingReport] = []
+    var nextFundingAt: Double = 0
+    var nextApplicantAt: Double = 0
+    var nextUpkeepAt: Double = 0
+    var consoleSeats: Int = 2
+    var equipmentLevel: Int = 1
+    var overspendStrikes: Int = 0
+    var performanceStreak: Int = 0
+    var midwestOpen: Bool = false
+    var periodResponses: Int = 0
+    var periodOnTarget: Int = 0
+    var periodGood: Int = 0
+    var periodJobs: Int = 0
+    var periodAnswered: Int = 0
+    var periodDropped: Int = 0
+    var coronerCases: [CoronerCase] = []
+    var coronerStaff: [CoronerOfficer] = []
+    var coronerApplicants: [CoronerOfficer] = []
+    var periodCoronerGood: Int = 0
+    var periodCoronerMiss: Int = 0
+    var nurses: [Nurse] = []
+    var nurseApplicants: [Nurse] = []
+    var secondments: [Secondment] = []
+    var lastShiftHour: Int = 7
+    var handoverDue: Bool = false
+    var handoverChecked: Int = 0
+    var fortnightRent: Double = 0
+    var loans: [FinanceContract] = []
 
     static func fresh() -> GameState {
         let start = 7.0 * 3600
@@ -355,7 +523,7 @@ struct GameState: Codable, Hashable {
 }
 
 enum Prices {
-    static let station = 28000
+    static let station = 110_000
     static let hire = 250
     static let repair = 480
     static let upgrade = [0, 1400, 2600, 4200]

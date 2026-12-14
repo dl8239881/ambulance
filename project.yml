@@ -27,6 +27,7 @@ targets:
       - path: MetroDispatch/Model
       - path: MetroDispatch/Audio
       - path: MetroDispatch/UI
+      - path: MetroDispatch/Engine
       - path: MetroDispatch/Shared
       - path: MetroDispatch/Resources
         excludes:
@@ -47,6 +48,25 @@ targets:
           - CarPlay
           - "-framework"
           - ActivityKit
+  PSCoreEMSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MetroDispatch/Engine
+        excludes:
+          - CoronerRules.swift
+      - path: MetroDispatch/Model/Types.swift
+      - path: MetroDispatchTests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.pscore.ems.tests
+        PRODUCT_NAME: PSCoreEMSTests
+        CODE_SIGNING_ALLOWED: YES
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        TEST_HOST: ""
+        BUNDLE_LOADER: ""
   PSCoreWidget:
     type: app-extension
     platform: iOS
@@ -78,6 +98,11 @@ schemes:
     build:
       targets:
         PSCoreEMS: all
+        PSCoreEMSTests: [test]
+    test:
+      config: Debug
+      targets:
+        - PSCoreEMSTests
     run:
       config: Debug
     archive:

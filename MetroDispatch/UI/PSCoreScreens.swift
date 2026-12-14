@@ -19,7 +19,7 @@ struct BrandBar: View {
                 .font(.system(size: 11, weight: .heavy))
                 .tracking(0.8)
             Spacer(minLength: 4)
-            Text("GTLN MAIN")
+            Text("STJ GERO")
                 .font(.system(size: 10, weight: .bold))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
@@ -248,7 +248,7 @@ struct RadioLogScreen: View {
 enum RadioVoice {
     static func split(_ text: String) -> (sender: String, body: String) {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
-        let tokens = ["DISPATCH", "GTLN", "DFES", "STJ"]
+        let tokens = ["DISPATCH", "STJ"]
         for token in tokens {
             if trimmed.uppercased().hasPrefix(token) {
                 let rest = trimmed.dropFirst(token.count).trimmingCharacters(in: .whitespaces)
@@ -274,7 +274,7 @@ struct SearchScreen: View {
     @State private var query = ""
     @State private var filter = "All"
 
-    private let filters = ["All", "People", "Vehicles", "Locations"]
+    private let filters = ["All", "Patients", "Hospitals", "Fleet"]
 
     var body: some View {
         let rows = filtered
@@ -283,7 +283,7 @@ struct SearchScreen: View {
                 .font(.system(size: 34, weight: .bold))
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-            Text("St John WA Registry")
+            Text("Patient & Hospital Registry")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.black)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -306,7 +306,7 @@ struct SearchScreen: View {
                 }
                 .padding(.horizontal, 12)
             }
-            Text("PERSON REGISTRY — \(rows.count)")
+            Text("REGISTRY — \(rows.count)")
                 .font(.system(size: 12, weight: .heavy))
                 .tracking(0.8)
                 .foregroundColor(ConsoleColor.muted)
@@ -343,9 +343,9 @@ struct SearchScreen: View {
         game.registry.filter { row in
             let kindOK: Bool
             switch filter {
-            case "People": kindOK = row.kind == "Person"
-            case "Vehicles": kindOK = row.kind == "Vehicle"
-            case "Locations": kindOK = row.kind == "Location"
+            case "Patients": kindOK = row.kind == "Patient"
+            case "Hospitals": kindOK = row.kind == "Hospital"
+            case "Fleet": kindOK = row.kind == "Fleet"
             default: kindOK = true
             }
             let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -384,7 +384,7 @@ struct ReportsScreen: View {
                 .padding(.horizontal, 16)
             HStack(spacing: 8) {
                 action("staroflife.fill", "Incident") { game.createOpen = true }
-                action("person.fill", "Patient") { openFirst() }
+                action("waveform.path.ecg", "Care record") { openFirst() }
                 action("cross.case.fill", "Transport") { transportFirst() }
                 action("exclamationmark.triangle.fill", "Triage") { openFirst() }
             }
@@ -458,7 +458,7 @@ struct ReportsScreen: View {
 }
 
 enum ToolRoute: Hashable {
-    case settings, protocols
+    case settings, protocols, staff, budget, coroner
 }
 
 struct ToolsScreen: View {
@@ -552,6 +552,39 @@ struct ToolsScreen: View {
                         .commandCard()
                     }
                     .buttonStyle(.plain)
+                    NavigationLink(value: ToolRoute.staff) {
+                        HStack {
+                            Image(systemName: "person.2.fill").foregroundColor(ConsoleColor.amber)
+                            Text("Staff").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                        }
+                        .padding(12)
+                        .commandCard()
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink(value: ToolRoute.budget) {
+                        HStack {
+                            Image(systemName: "dollarsign.circle.fill").foregroundColor(ConsoleColor.ok)
+                            Text("Fleet & buildings").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                        }
+                        .padding(12)
+                        .commandCard()
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink(value: ToolRoute.coroner) {
+                        HStack {
+                            Image(systemName: "doc.text.fill").foregroundColor(ConsoleColor.muted)
+                            Text("Coroner").font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                        }
+                        .padding(12)
+                        .commandCard()
+                    }
+                    .buttonStyle(.plain)
                     NavigationLink(value: ToolRoute.settings) {
                         HStack {
                             Image(systemName: "gearshape.fill").foregroundColor(ConsoleColor.amber)
@@ -571,6 +604,9 @@ struct ToolsScreen: View {
                 switch route {
                 case .settings: SettingsScreen()
                 case .protocols: ProtocolScreen()
+                case .staff: StaffScreen()
+                case .budget: BudgetScreen()
+                case .coroner: CoronerScreen()
                 }
             }
         }
@@ -595,9 +631,8 @@ struct SettingsScreen: View {
                         if !game.state.started { game.quick("Geraldton, Western Australia") }
                         game.poke()
                     }
-                    regionRow("shield.fill", "Police", "WA Police", ServiceRegion.police.tint) { game.setRegion(.police) }
-                    regionRow("cross.case.fill", "Ambulance", "St John WA", ServiceRegion.ambulance.tint) { game.setRegion(.ambulance) }
-                    regionRow("flame.fill", "Fire & Rescue", "DFES", ServiceRegion.fire.tint) { game.setRegion(.fire) }
+                    regionRow("cross.case.fill", "Ambulance", "St John WA", ConsoleColor.ok) { game.setRegion(.geraldton) }
+                    regionRow("mappin.and.ellipse", "Desk", game.region.label, ConsoleColor.amber) { game.setRegion(game.region == .geraldton && game.state.midwestOpen ? .midwest : .geraldton) }
                 }
                 .commandCard()
                 Text("Changing region recenters the map and rebuilds local facilities.")
@@ -620,9 +655,9 @@ struct SettingsScreen: View {
                 }
                 .padding(12)
                 .commandCard()
-                section("SIMULATION")
+                section("OPERATIONS")
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Automatic incidents, units, weather, and prisoner transfers are running.")
+                    Text("Next grant \(game.fundingCountdown). Consoles \(game.state.consoleSeats). Balance \(GameClock.money(game.state.money)).")
                         .foregroundColor(ConsoleColor.muted)
                     HStack {
                         speed(0, "Pause")
@@ -633,6 +668,7 @@ struct SettingsScreen: View {
                     HStack {
                         Button("Save") { game.save() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
                         Button("Load") { _ = game.load() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
+                        Button("New shift") { game.newGame() }.buttonStyle(.bordered).tint(ConsoleColor.danger)
                         Button(game.carMode ? "Close board" : "Vehicle display") { game.toggleCar() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
                     }
                     Picker("Map", selection: Binding(get: { game.mapStyle }, set: { game.setMapStyle($0) })) {
@@ -935,15 +971,16 @@ struct IncidentDetailSheet: View {
                         VStack(spacing: 0) {
                             row("INCIDENT #", call.number)
                             row("CALL TYPE", call.type)
-                            row("CATEGORY", EMSCopy.category(call.type))
                             row("PROTOCOL", EMSCopy.pathway(call.type))
-                            row("RETENTION", "7 years")
+                            row("PATIENTS", "\(call.patientCount)")
+                            row("COMPLAINT", call.complaint ?? call.transcript)
+                            row("TRIAGE", EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
+                            row("HOSPITAL", call.hospitalName ?? "Not chosen")
+                            row("CREWS", assigned.map(\.callsign).joined(separator: ", ").isEmpty ? "None" : assigned.map(\.callsign).joined(separator: ", "))
+                            row("CORONER", call.reportableDeath == true ? "Reportable" : (call.deceased ? "Doctor to certify" : "—"))
                             row("ADDRESS", call.address)
                             row("TIME", GameClock.meridian(call.openedAt))
-                            row("PRIORITY", EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
                             row("STATUS", call.status.label)
-                            row("PRANK CALL", call.prank == true ? "Yes" : "No")
-                            row("ASSIGNED UNITS", "\(assigned.count) unit(s)")
                         }
                         .padding(.vertical, 6)
                         .goldRule()
@@ -958,9 +995,32 @@ struct IncidentDetailSheet: View {
                                 .tint(ConsoleColor.amber)
                             }
                         }
-                        if call.status == .onscene {
-                            Button("Transport") { game.chooseTransport(call: call.id, yes: true) }.buttonStyle(.borderedProminent).tint(ConsoleColor.amber)
-                            Button("Treat and release") { game.chooseTransport(call: call.id, yes: false) }.buttonStyle(.bordered)
+                        if call.deathSuspected || call.deceased {
+                            if call.lifeExtinctAt == nil {
+                                Button("Confirm life extinct") { game.confirmLifeExtinct(call.id) }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(ConsoleColor.amber)
+                            }
+                            if call.reportableDeath == true {
+                                Button("Notify coroner") { game.notifyCoroner(call.id) }
+                                    .buttonStyle(.bordered)
+                                    .tint(ConsoleColor.amber)
+                            }
+                            if let extinct = call.lifeExtinctAt {
+                                Text("Life extinct \(GameClock.text(extinct))")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(ConsoleColor.muted)
+                            }
+                        }
+                        if call.status == .onscene || call.status == .enroute || call.status == .transporting {
+                            Button("Stand down") { game.standDown(call: call.id) }
+                                .foregroundColor(ConsoleColor.danger)
+                            if let unitId = call.unitId {
+                                HStack {
+                                    Button("Code 1") { game.setCode(unit: unitId, code: 1) }.buttonStyle(.bordered)
+                                    Button("Code 2") { game.setCode(unit: unitId, code: 2) }.buttonStyle(.bordered)
+                                }
+                            }
                         }
                     }
                     .padding(16)

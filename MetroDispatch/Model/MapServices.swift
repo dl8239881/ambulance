@@ -69,7 +69,7 @@ actor MapServices {
     private func reserve() async {
         let now = Date()
         let start = max(now, reservedUntil)
-        reservedUntil = start.addingTimeInterval(1.05)
+        reservedUntil = start.addingTimeInterval(1.3)
         let wait = start.timeIntervalSince(now)
         if wait > 0 {
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))

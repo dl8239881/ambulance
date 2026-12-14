@@ -124,7 +124,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         if focus == .all || focus == .units {
         for unit in game.state.vehicles {
             let key = "u-\(unit.id)"
-            let pin = upsert(key: key, modelId: unit.id, kind: "unit", coordinate: cl(unit.coordinate), glyph: "car.fill", tint: UIColor(red: 0.29, green: 0.55, blue: 0.98, alpha: 1), map: map)
+            let pin = upsert(key: key, modelId: unit.id, kind: "unit", coordinate: cl(unit.coordinate), glyph: "cross.case.fill", tint: UIColor(red: 0.29, green: 0.55, blue: 0.98, alpha: 1), map: map)
             pin.heading = unit.heading
             pin.lights = unit.code == 1 && (unit.status == .enroute || unit.status == .transporting)
             pin.status = unit.status

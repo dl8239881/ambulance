@@ -21,6 +21,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 GameStore.shared.enteredBackground()
             }
         }
+        AudioMix.configure()
         scheduleMaintenance()
         return true
     }

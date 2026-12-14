@@ -27,12 +27,15 @@ enum Catalog {
     }
 
     static let calls: [CallTemplate] = [
-        CallTemplate(type: "Chest pain", priority: .p1, transport: 0.92, sceneSeconds: 70, line: "Pain in the chest, sweaty, and short of breath."),
+        CallTemplate(type: "Cardiac arrest", priority: .p1, transport: 0.7, sceneSeconds: 80, line: "Not responding. A person nearby has started chest compressions."),
+        CallTemplate(type: "Palliative care", priority: .p3, transport: 0.2, sceneSeconds: 50, line: "Expected decline at home. The family doctor can certify if needed."),
         CallTemplate(type: "Breathing problem", priority: .p1, transport: 0.88, sceneSeconds: 65, line: "Working hard to breathe, able to speak in short phrases."),
         CallTemplate(type: "Collapse", priority: .p1, transport: 0.9, sceneSeconds: 60, line: "Collapsed, now breathing, not fully awake."),
         CallTemplate(type: "Suspected stroke", priority: .p1, transport: 0.95, sceneSeconds: 55, line: "Face droop and slurred speech, started suddenly."),
         CallTemplate(type: "Seizure", priority: .p2, transport: 0.7, sceneSeconds: 80, line: "A seizure has stopped. The person is breathing and drowsy."),
-        CallTemplate(type: "Road crash", priority: .p1, transport: 0.85, sceneSeconds: 90, line: "Two vehicles, one person still in a car, conscious and talking."),
+        CallTemplate(type: "MVA casualty", priority: .p1, transport: 0.85, sceneSeconds: 90, line: "Two vehicles, one person still in a car, conscious and talking."),
+        CallTemplate(type: "Overdose", priority: .p1, transport: 0.8, sceneSeconds: 60, line: "Drowsy after taking tablets. Breathing, and a packet is nearby."),
+        CallTemplate(type: "Inter-hospital transfer", priority: .p2, transport: 0.98, sceneSeconds: 40, line: "The ward is ready to send a patient to a higher emergency department."),
         CallTemplate(type: "Allergic reaction", priority: .p2, transport: 0.75, sceneSeconds: 60, line: "Swelling and a rash after eating. Breathing is noisy but present."),
         CallTemplate(type: "Diabetic problem", priority: .p2, transport: 0.6, sceneSeconds: 70, line: "Known diabetes, confused, a sweet drink is being tried."),
         CallTemplate(type: "Fall with injury", priority: .p2, transport: 0.66, sceneSeconds: 85, line: "Fell from standing, hip pain, unable to get up."),
