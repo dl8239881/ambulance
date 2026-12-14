@@ -2,7 +2,7 @@ import AppIntents
 
 struct CreateIncidentIntent: AppIntent {
     static var title: LocalizedStringResource = "Create Incident"
-    static var description = IntentDescription("Create a fictional incident on the PSCore EMS board.")
+    static var description = IntentDescription("Create an incident on the PSCore EMS board.")
     static var openAppWhenRun = true
 
     func perform() async throws -> some IntentResult {

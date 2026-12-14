@@ -5,7 +5,7 @@ struct CallList: View {
     var body: some View {
         let open = game.state.incidents.filter { $0.status.isOpen }
         if open.isEmpty {
-            Text("The board is clear. Calls drop in at real addresses as the shift runs, or open one from the desk. Game time is faster than the clock on the wall.")
+            Text("The board is clear.")
                 .foregroundColor(ConsoleColor.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -288,9 +288,9 @@ struct FleetPanel: View {
                 Button(game.showUserLocation ? "My location on" : "Show my location") { game.toggleUserLocation() }
                     .buttonStyle(.bordered)
                     .tint(ConsoleColor.accent)
-                Text("Siri shortcut: “Create an incident in PSCore EMS.” A free sideload often cannot register Siri. New incident on the Incidents tab does the same thing inside the game.")
+                Text("Siri shortcut: Create an incident in PSCore EMS.")
                     .font(.system(size: 13)).foregroundColor(ConsoleColor.muted)
-                Text("Jobs pay when a crew clears. Wages tick with game time. Code 2 follows the router's expected travel time. Code 1 is faster and shows lights.")
+                Text("Jobs pay when a crew clears. Code 2 follows the router's expected travel time. Code 1 is faster and shows lights.")
                     .font(.system(size: 13)).foregroundColor(ConsoleColor.muted)
                 ForEach(UnitKind.allCases, id: \.self) { kind in
                     Button { game.buy(kind) } label: {
@@ -335,8 +335,6 @@ struct FleetPanel: View {
                 let kpis = game.state.kpis
                 let onTarget = kpis.responses == 0 ? 0 : Int((100.0 * Double(kpis.onTarget) / Double(kpis.responses)).rounded())
                 Text("On target \(onTarget)% · jobs \(kpis.jobs) · payroll \(GameClock.money(kpis.payroll)) · fuel \(GameClock.money(kpis.fuelCost)) · workshop \(GameClock.money(kpis.maintenance)) · revenue \(GameClock.money(kpis.revenue))")
-                    .font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
-                Text("PSCore EMS is a game. It is not a real emergency service and is not affiliated with any ambulance service, government agency, or equipment manufacturer. CarPlay, the home-screen widget, Live Activities, and remote push need signing this unsigned build does not have. They stay quiet instead of crashing.")
                     .font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
                 if let error = game.loadError { Text(error).foregroundColor(ConsoleColor.danger) }
             }
@@ -425,7 +423,7 @@ struct VehicleDisplay: View {
                     }
                 }
             }
-            Text("Vehicle display for the phone. CarPlay gets the same board only after Apple grants that entitlement. Game only — not a real service.")
+            Text("Vehicle display.")
                 .font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
         }
         .padding()

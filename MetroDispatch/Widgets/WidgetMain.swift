@@ -37,7 +37,7 @@ struct StatusWidget: Widget {
             StatusView(entry: entry)
         }
         .configurationDisplayName("PSCore EMS")
-        .description("Waiting calls and the unit on the highest priority fictional job.")
+        .description("Waiting calls and the unit on the highest priority job.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
     }
 }

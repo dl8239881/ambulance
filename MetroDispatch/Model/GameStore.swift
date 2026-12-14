@@ -34,6 +34,16 @@ final class GameStore: NSObject, ObservableObject {
     var showUserLocation = false
     var feeds: [FeedChannel] = FeedChannel.defaults
     var pttHeld = false
+    var mapFocus: MapFocus = .all
+    var region: ServiceRegion = .ambulance
+    var deskRole: DeskRole = .field
+    var generateSeconds: Double = 3
+    var alertSounds = true
+    var autoArchive = true
+    var themeIndex = 0
+    var detailOpen = false
+    var createOpen = false
+    var registry: [RegistryRecord] = []
 
     private let locator = CLLocationManager()
     private var nextFeedBeat = 0.0
@@ -57,6 +67,18 @@ final class GameStore: NSObject, ObservableObject {
         let display = CADisplayLink(target: self, selector: #selector(onFrame(_:)))
         display.add(to: .main, forMode: .common)
         link = display
+        DispatchQueue.main.async { [weak self] in
+            self?.openRegion()
+        }
+    }
+
+    func openRegion() {
+        cameraCenter = Geraldton.coordinate
+        cameraMeters = 9000
+        cameraToken += 1
+        if bootResume != nil, load() { return }
+        guard !state.started else { return }
+        quick("Geraldton, Western Australia")
     }
 
     func poke() {
@@ -313,11 +335,11 @@ final class GameStore: NSObject, ObservableObject {
             pttHeld = false
             if soundOn { RadioAudio.shared.keyUp() }
         }
-        radio("PANIC tone keyed at dispatch. All units hold the air. Game tone only — not a real emergency alert.", kind: "panic")
+        radio("DISPATCH PANIC tone. All units hold the air.", kind: "panic")
         alert = LiveAlert(
             id: state.seq,
             title: "PANIC",
-            body: "Fictional emergency tone. Not a real service.",
+            body: "Emergency tone from dispatch.",
             priority: .p1,
             until: Date().addingTimeInterval(6)
         )
@@ -371,19 +393,102 @@ final class GameStore: NSObject, ObservableObject {
     }
 
     func createManualIncident() {
-        guard state.started, state.place != nil else {
-            loadError = "Choose a city before creating an incident."
-            announce = "Choose a city before creating an incident."
+        createDeskIncident(title: "", address: "", type: "Chest pain", priority: .p2, emergency: false, details: "")
+    }
+
+    func createDeskIncident(title: String, address: String, type: String, priority: Priority, emergency: Bool, details: String) {
+        guard state.started, state.place != nil || state.stations.first != nil else {
+            loadError = "Service area is still loading."
             poke()
             return
         }
-        let before = state.incidents.count
-        spawnIncident(manual: true)
-        if state.incidents.count != before, let created = state.incidents.first {
-            selectCall(created.id)
-        } else {
-            poke()
+        let anchor = state.stations.first?.coordinate ?? state.place?.coordinate ?? Geraldton.coordinate
+        let spot = state.pois.randomElement()?.coordinate ?? Coordinate(latitude: anchor.latitude + 0.006, longitude: anchor.longitude - 0.004)
+        let resolvedType = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? type : title
+        let resolvedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Geraldton WA" : address
+        state.incidentCounter += 1
+        let number = String(format: "GTLN-2026-%04d", state.incidentCounter)
+        let note = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        let incident = Incident(
+            id: uid("call"),
+            number: number,
+            priority: priority,
+            type: resolvedType,
+            coordinate: spot,
+            address: resolvedAddress,
+            poiId: "desk",
+            patientName: Catalog.personName(),
+            patientAge: Int.random(in: 18...88),
+            patientSex: Bool.random() ? "female" : "male",
+            transcript: note.isEmpty ? resolvedType : note,
+            caller: "DISPATCH",
+            needsTransport: priority.rawValue <= 2,
+            transportChosen: nil,
+            hospitalId: nil,
+            hospitalName: nil,
+            status: .pending,
+            unitId: nil,
+            openedAt: state.simSeconds,
+            assignedAt: nil,
+            responseMinutes: nil,
+            sceneSeconds: 70,
+            revenue: 0,
+            linkedId: nil,
+            closedAt: nil,
+            transported: false,
+            emergency: emergency ? true : nil,
+            prank: false
+        )
+        state.incidents.insert(incident, at: 0)
+        radio("DISPATCH \(number), \(EMSCopy.priorityName(priority, emergency: emergency)), \(resolvedType), \(resolvedAddress).", kind: "tx")
+        if soundOn && alertSounds { RadioAudio.shared.alert(priority: priority) }
+        Haptics.notify(priority == .p1 || emergency ? .error : .success)
+        selectCall(incident.id)
+        detailOpen = true
+        publishBoard(force: true)
+    }
+
+    func setRegion(_ next: ServiceRegion) {
+        region = next
+        cameraCenter = state.place?.coordinate ?? Geraldton.coordinate
+        cameraMeters = 9000
+        cameraFit = []
+        cameraToken += 1
+        let query: String
+        switch next {
+        case .police: query = "police station"
+        case .ambulance: query = "hospital"
+        case .fire: query = "fire station"
         }
+        let center = cameraCenter ?? Geraldton.coordinate
+        Task { @MainActor in
+            if next == .ambulance {
+                let hospitals = await self.services.hospitals(near: center)
+                if !hospitals.isEmpty { self.state.hospitals = hospitals }
+            } else {
+                let places = await self.services.places(near: center, query: query, kind: next.rawValue)
+                if next == .fire || next == .police {
+                    self.state.stations = places.prefix(6).map { Station(id: $0.id, name: $0.name, coordinate: $0.coordinate) } + self.state.stations.filter { $0.name.hasPrefix("Station") }
+                }
+            }
+            self.radio("DISPATCH service area set to \(next.label).", kind: "tx")
+            self.poke()
+        }
+        poke()
+    }
+
+    func zoom(by factor: Double) {
+        cameraMeters = min(80_000, max(350, cameraMeters * factor))
+        if cameraCenter == nil {
+            cameraCenter = state.place?.coordinate ?? Geraldton.coordinate
+        }
+        cameraFit = []
+        cameraToken += 1
+        poke()
+    }
+
+    func loadRegistryIfNeeded() {
+        if registry.isEmpty { registry = RegistryRecord.build() }
     }
 
     func contacts() -> [DeskContact] {
@@ -393,7 +498,7 @@ final class GameStore: NSObject, ObservableObject {
             DeskContact(id: "fleet", name: "Fleet Desk", role: "Workshops", line: "EXT 310")
         ]
         for hospital in state.hospitals.prefix(6) {
-            rows.append(DeskContact(id: "h-\(hospital.id)", name: hospital.name, role: "Hospital board", line: "Fictional"))
+            rows.append(DeskContact(id: "h-\(hospital.id)", name: hospital.name, role: "Hospital board", line: "Board"))
         }
         return rows
     }
@@ -681,7 +786,7 @@ final class GameStore: NSObject, ObservableObject {
                 if granted {
                     self.radio("Background alerts enabled.", kind: "sys")
                 } else {
-                    self.loadError = "Alerts were not allowed. The live banner inside the game still works."
+                    self.loadError = "Alerts were not allowed."
                 }
                 self.poke()
             }
@@ -1041,13 +1146,13 @@ final class GameStore: NSObject, ObservableObject {
         let before = state.incidents.count
         spawnIncident(manual: false)
         guard state.incidents.count != before else { return }
-        state.nextIncidentAt = state.simSeconds + Double.random(in: 70...180)
+        state.nextIncidentAt = state.simSeconds + max(12, generateSeconds * GameClock.simPerReal)
     }
 
     private func stepArchive() {
         for index in state.incidents.indices {
             guard state.incidents[index].status == .closed, let closedAt = state.incidents[index].closedAt else { continue }
-            guard state.simSeconds - closedAt > 15 * 60 else { continue }
+            guard autoArchive, state.simSeconds - closedAt > 15 * 60 else { continue }
             let number = state.incidents[index].number
             state.incidents[index].status = .archived
             radio("\(number) archived.", kind: "sys")
@@ -1111,7 +1216,7 @@ final class GameStore: NSObject, ObservableObject {
         state.incidentCounter += 1
         let incident = Incident(
             id: uid("call"),
-            number: String(format: "INC-%04d", state.incidentCounter),
+            number: String(format: "GTLN-2026-%04d", state.incidentCounter),
             priority: priority,
             type: template.type,
             coordinate: poi.coordinate,
@@ -1141,11 +1246,11 @@ final class GameStore: NSObject, ObservableObject {
         announce = "New priority \(priority.rawValue) \(template.type) at \(poi.address)"
         alert = LiveAlert(id: state.seq, title: "\(priority.short) · \(template.type)", body: poi.address, priority: priority, until: Date().addingTimeInterval(7))
         if manual {
-            radio("Desk opened \(incident.number), priority \(priority.rawValue), \(template.type), \(poi.address).", kind: "tx")
+            radio("DISPATCH \(incident.number), \(EMSCopy.priorityName(priority, emergency: false)), \(template.type), \(poi.address).", kind: "tx")
         } else {
-            radio("Call \(incident.number), priority \(priority.rawValue), \(template.type), \(poi.address).", kind: "rx")
+            radio("DISPATCH \(incident.number), \(EMSCopy.priorityName(priority, emergency: false)), \(template.type), \(poi.address).", kind: "rx")
         }
-        if soundOn { RadioAudio.shared.alert(priority: priority) }
+        if soundOn && alertSounds { RadioAudio.shared.alert(priority: priority) }
         Haptics.notify(priority == .p1 ? .error : .warning)
         UIAccessibility.post(notification: .announcement, argument: announce)
         if UIApplication.shared.applicationState != .active {

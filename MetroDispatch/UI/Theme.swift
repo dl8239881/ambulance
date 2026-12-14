@@ -1,15 +1,19 @@
 import SwiftUI
 
 enum ConsoleColor {
-    static let bg = Color(red: 0.015, green: 0.01, blue: 0.02)
-    static let panel = Color(red: 0.07, green: 0.03, blue: 0.05)
-    static let line = Color(white: 0.18)
-    static let accent = Color(red: 1, green: 0.16, blue: 0.28)
-    static let gold = accent
-    static let gloss = Color(red: 0.86, green: 0.78, blue: 0.96)
+    static let bg = Color(red: 0.012, green: 0.012, blue: 0.014)
+    static let panel = Color(red: 0.11, green: 0.11, blue: 0.12)
+    static let card = Color(red: 0.09, green: 0.09, blue: 0.098)
+    static let line = Color(white: 0.16)
+    static let amber = Color(red: 0.96, green: 0.66, blue: 0.16)
+    static let accent = amber
+    static let gold = amber
+    static let gloss = Color(white: 0.82)
     static let teal = gloss
-    static let muted = Color(red: 0.64, green: 0.58, blue: 0.64)
-    static let danger = Color(red: 1, green: 0.32, blue: 0.38)
+    static let muted = Color(white: 0.56)
+    static let danger = Color(red: 0.96, green: 0.27, blue: 0.30)
+    static let ok = Color(red: 0.18, green: 0.78, blue: 0.44)
+    static let unitBlue = Color(red: 0.29, green: 0.55, blue: 0.98)
 
     static func priority(_ priority: Priority) -> Color {
         switch priority {
@@ -38,31 +42,22 @@ enum ConsoleColor {
 extension View {
     func commandCard() -> some View {
         background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.16),
-                            Color(red: 0.16, green: 0.05, blue: 0.08).opacity(0.95),
-                            Color.black.opacity(0.72)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(ConsoleColor.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.55), ConsoleColor.accent.opacity(0.9), Color.white.opacity(0.08)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
-        .shadow(color: ConsoleColor.accent.opacity(0.22), radius: 10, y: 4)
+    }
+
+    func goldRule() -> some View {
+        overlay(alignment: .top) {
+            Rectangle()
+                .fill(ConsoleColor.amber)
+                .frame(height: 2)
+                .padding(.horizontal, 14)
+        }
     }
 }
 
@@ -129,5 +124,89 @@ struct WorkflowRail: View {
 }
 
 enum Desk: Hashable {
-    case incidents, units, dispatch, map, alerts, settings
+    case dispatch, radio, search, reports, tools
+}
+
+enum MapFocus: String, CaseIterable, Identifiable {
+    case all, incidents, units, stations
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .incidents: return "Incidents"
+        case .units: return "Units"
+        case .stations: return "Stations"
+        }
+    }
+}
+
+enum ServiceRegion: String, CaseIterable, Identifiable {
+    case police, ambulance, fire
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .police: return "WA Police"
+        case .ambulance: return "St John WA"
+        case .fire: return "DFES"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .police: return "shield.fill"
+        case .ambulance: return "cross.case.fill"
+        case .fire: return "flame.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .police: return Color(red: 0.35, green: 0.55, blue: 1)
+        case .ambulance: return ConsoleColor.ok
+        case .fire: return ConsoleColor.danger
+        }
+    }
+}
+
+enum DeskRole: String, CaseIterable, Identifiable {
+    case field, care, logistics, clinical, command
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .field: return "Field Response"
+        case .care: return "Patient Care"
+        case .logistics: return "Logistics"
+        case .clinical: return "Clinical Oversight"
+        case .command: return "Station Command"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .field: return "Respond to incidents inside the service area."
+        case .care: return "On-scene care and transport decisions."
+        case .logistics: return "Fleet, stations, and supply."
+        case .clinical: return "Triage policy and care pathways."
+        case .command: return "Watch command and unit tasking."
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .field: return "staroflife.fill"
+        case .care: return "cross.case.fill"
+        case .logistics: return "shippingbox.fill"
+        case .clinical: return "waveform.path.ecg"
+        case .command: return "building.2.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .field: return ConsoleColor.amber
+        case .care: return ConsoleColor.ok
+        case .logistics: return ConsoleColor.unitBlue
+        case .clinical: return Color(red: 0.85, green: 0.35, blue: 0.55)
+        case .command: return Color(red: 0.72, green: 0.48, blue: 1)
+        }
+    }
+}
+
+enum Geraldton {
+    static let coordinate = Coordinate(latitude: -28.7786, longitude: 114.6146)
 }

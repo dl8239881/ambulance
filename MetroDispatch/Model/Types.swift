@@ -286,6 +286,8 @@ struct Incident: Codable, Identifiable, Hashable {
     var linkedId: String?
     var closedAt: Double?
     var transported: Bool
+    var emergency: Bool? = nil
+    var prank: Bool? = nil
 }
 
 struct RadioLine: Codable, Identifiable, Hashable {
@@ -347,7 +349,7 @@ struct GameState: Codable, Hashable {
             seq: 1,
             started: false,
             poiCursor: 0,
-            incidentCounter: 1000
+            incidentCounter: 8390
         )
     }
 }
@@ -370,6 +372,16 @@ enum GameClock {
         let minutes = (whole % 3600) / 60
         let secs = whole % 60
         return String(format: "%02d:%02d:%02d", hours, minutes, secs)
+    }
+
+    static func meridian(_ seconds: Double) -> String {
+        var whole = Int(seconds.rounded(.down)) % 86400
+        if whole < 0 { whole += 86400 }
+        let hours24 = whole / 3600
+        let minutes = (whole % 3600) / 60
+        let suffix = hours24 >= 12 ? "pm" : "am"
+        let hours12 = hours24 % 12 == 0 ? 12 : hours24 % 12
+        return String(format: "%d:%02d %@", hours12, minutes, suffix)
     }
 
     static func money(_ value: Double) -> String {

@@ -86,10 +86,12 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         let desired = mapType(game.mapStyle)
         if map.mapType != desired { map.mapType = desired }
         map.showsUserLocation = game.showUserLocation
+        let focus = game.mapFocus
         var wanted = Set<String>()
+        if focus == .all || focus == .stations {
         for station in game.state.stations {
             let key = "st-\(station.id)"
-            upsert(key: key, modelId: station.id, kind: "station", coordinate: cl(station.coordinate), glyph: "S", tint: UIColor(red: 0.88, green: 0.76, blue: 0.48, alpha: 1), map: map)
+            upsert(key: key, modelId: station.id, kind: "station", coordinate: cl(station.coordinate), glyph: "building.2.fill", tint: UIColor(white: 0.75, alpha: 1), map: map)
             wanted.insert(key)
         }
         if let draft = game.draftStation {
@@ -98,9 +100,11 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         }
         for hospital in game.state.hospitals {
             let key = "h-\(hospital.id)"
-            upsert(key: key, modelId: hospital.id, kind: "hospital", coordinate: cl(hospital.coordinate), glyph: "H", tint: UIColor(red: 0.4, green: 0.91, blue: 0.98, alpha: 1), map: map)
+            upsert(key: key, modelId: hospital.id, kind: "hospital", coordinate: cl(hospital.coordinate), glyph: "cross.fill", tint: UIColor(red: 0.18, green: 0.78, blue: 0.44, alpha: 1), map: map)
             wanted.insert(key)
         }
+        }
+        if focus == .all || focus == .incidents {
         for call in game.state.incidents where call.status.isOpen {
             let key = "c-\(call.id)"
             upsert(
@@ -108,7 +112,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
                 modelId: call.id,
                 kind: "call",
                 coordinate: cl(call.coordinate),
-                glyph: "\(call.priority.short) \(call.number)",
+                glyph: pinSymbol(call),
                 tint: priorityColor(call.priority),
                 plate: "\(call.status.label) · \(call.type)",
                 critical: call.priority == .p1,
@@ -116,16 +120,19 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
             )
             wanted.insert(key)
         }
+        }
+        if focus == .all || focus == .units {
         for unit in game.state.vehicles {
             let key = "u-\(unit.id)"
-            let pin = upsert(key: key, modelId: unit.id, kind: "unit", coordinate: cl(unit.coordinate), glyph: unit.callsign, tint: statusColor(unit.status), map: map)
+            let pin = upsert(key: key, modelId: unit.id, kind: "unit", coordinate: cl(unit.coordinate), glyph: "car.fill", tint: UIColor(red: 0.29, green: 0.55, blue: 0.98, alpha: 1), map: map)
             pin.heading = unit.heading
             pin.lights = unit.code == 1 && (unit.status == .enroute || unit.status == .transporting)
             pin.status = unit.status
-            if let view = map.view(for: pin) as? UnitMarkerView {
+            if let view = map.view(for: pin) as? CirclePinView {
                 view.configure(pin: pin)
             }
             wanted.insert(key)
+        }
         }
         for key in pins.keys.filter({ !wanted.contains($0) }) {
             if let pin = pins[key] { map.removeAnnotation(pin) }
@@ -147,7 +154,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
             pin.heading = unit.heading
             pin.lights = unit.code == 1 && (unit.status == .enroute || unit.status == .transporting)
             pin.status = unit.status
-            if let view = map.view(for: pin) as? UnitMarkerView {
+            if let view = map.view(for: pin) as? CirclePinView {
                 view.configure(pin: pin)
             }
         }
@@ -172,22 +179,18 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         mapView.deselectAnnotation(pin, animated: false)
         let game = GameStore.shared
         guard !game.placingStation, game.movingStationId == nil else { return }
-        if pin.kind == "call" { game.selectCall(pin.pinId) }
+        if pin.kind == "call" {
+            game.selectCall(pin.pinId)
+            game.detailOpen = true
+        }
         if pin.kind == "unit" { game.selectUnit(pin.pinId) }
     }
 
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
         guard let pin = annotation as? BoardPin else { return nil }
-        if pin.kind == "unit" {
-            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "unit") as? UnitMarkerView
-                ?? UnitMarkerView(annotation: pin, reuseIdentifier: "unit")
-            view.annotation = pin
-            view.configure(pin: pin)
-            return view
-        }
-        if pin.kind == "call" {
-            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "cad") as? CADMarkerView
-                ?? CADMarkerView(annotation: pin, reuseIdentifier: "cad")
+        if pin.kind == "unit" || pin.kind == "call" || pin.kind == "station" || pin.kind == "hospital" {
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "circle") as? CirclePinView
+                ?? CirclePinView(annotation: pin, reuseIdentifier: "circle")
             view.annotation = pin
             view.configure(pin: pin)
             return view
@@ -418,12 +421,42 @@ final class CADMarkerView: MKAnnotationView {
     }
 }
 
+private func pinSymbol(_ call: Incident) -> String {
+    if call.emergency == true || call.priority == .p1 { return "exclamationmark.triangle.fill" }
+    if call.priority == .p4 { return "checkmark.circle.fill" }
+    return "exclamationmark.circle.fill"
+}
+
+final class CirclePinView: MKAnnotationView {
+    private let icon = UIImageView()
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        frame = CGRect(x: 0, y: 0, width: 34, height: 34)
+        layer.cornerRadius = 17
+        backgroundColor = UIColor(white: 0.05, alpha: 0.92)
+        icon.frame = CGRect(x: 7, y: 7, width: 20, height: 20)
+        icon.contentMode = .scaleAspectFit
+        addSubview(icon)
+        canShowCallout = false
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func configure(pin: BoardPin) {
+        let image = UIImage(systemName: pin.glyph) ?? UIImage(systemName: "mappin")
+        icon.image = image?.withTintColor(pin.tint, renderingMode: .alwaysOriginal)
+        layer.borderWidth = 2
+        layer.borderColor = pin.tint.cgColor
+    }
+}
+
 private func priorityColor(_ priority: Priority) -> UIColor {
     switch priority {
-    case .p1: return UIColor(red: 1, green: 0.35, blue: 0.35, alpha: 1)
-    case .p2: return UIColor(red: 1, green: 0.62, blue: 0.11, alpha: 1)
-    case .p3: return UIColor(red: 1, green: 0.82, blue: 0.4, alpha: 1)
-    case .p4: return UIColor(red: 0.49, green: 0.78, blue: 1, alpha: 1)
+    case .p1: return UIColor(red: 0.96, green: 0.27, blue: 0.30, alpha: 1)
+    case .p2: return UIColor(red: 0.96, green: 0.66, blue: 0.16, alpha: 1)
+    case .p3: return UIColor(red: 0.96, green: 0.66, blue: 0.16, alpha: 1)
+    case .p4: return UIColor(red: 0.18, green: 0.78, blue: 0.44, alpha: 1)
     }
 }
 
