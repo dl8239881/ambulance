@@ -1,0 +1,14 @@
+node_modules/
+.vite/
+dist/
+build/
+DerivedData/
+Payload/
+*.ipa
+.DS_Store
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+MetroDispatch.xcodeproj/
+xcuserdata/
+*.moved-aside
+*.xcuserstate

@@ -1,0 +1,66 @@
+import Foundation
+
+enum Catalog {
+    static let firstNames = [
+        "Avery", "Blair", "Casey", "Drew", "Eden", "Frankie", "Gray", "Harper",
+        "Indigo", "Jules", "Kai", "Logan", "Marlow", "Nico", "Oakley", "Parker",
+        "Quinn", "Reese", "Sage", "Taylor", "Uma", "Val", "Winter", "Yuri"
+    ]
+    static let lastNames = [
+        "Adler", "Brooks", "Cho", "Daley", "Ellis", "Farooq", "Garcia", "Hassan",
+        "Ibarra", "Jensen", "Khan", "Lange", "Moreau", "Nguyen", "Okada", "Patel",
+        "Rahman", "Silva", "Tran", "Ueda", "Voss", "Walsh", "Yilmaz", "Zhou"
+    ]
+
+    static func personName() -> String {
+        let first = firstNames.randomElement() ?? "Avery"
+        let last = lastNames.randomElement() ?? "Brooks"
+        return "\(first) \(last)"
+    }
+
+    struct CallTemplate {
+        var type: String
+        var priority: Priority
+        var transport: Double
+        var sceneSeconds: Double
+        var line: String
+    }
+
+    static let calls: [CallTemplate] = [
+        CallTemplate(type: "Chest pain", priority: .p1, transport: 0.92, sceneSeconds: 70, line: "Pain in the chest, sweaty, and short of breath."),
+        CallTemplate(type: "Breathing problem", priority: .p1, transport: 0.88, sceneSeconds: 65, line: "Working hard to breathe, able to speak in short phrases."),
+        CallTemplate(type: "Collapse", priority: .p1, transport: 0.9, sceneSeconds: 60, line: "Collapsed, now breathing, not fully awake."),
+        CallTemplate(type: "Suspected stroke", priority: .p1, transport: 0.95, sceneSeconds: 55, line: "Face droop and slurred speech, started suddenly."),
+        CallTemplate(type: "Seizure", priority: .p2, transport: 0.7, sceneSeconds: 80, line: "A seizure has stopped. The person is breathing and drowsy."),
+        CallTemplate(type: "Road crash", priority: .p1, transport: 0.85, sceneSeconds: 90, line: "Two vehicles, one person still in a car, conscious and talking."),
+        CallTemplate(type: "Allergic reaction", priority: .p2, transport: 0.75, sceneSeconds: 60, line: "Swelling and a rash after eating. Breathing is noisy but present."),
+        CallTemplate(type: "Diabetic problem", priority: .p2, transport: 0.6, sceneSeconds: 70, line: "Known diabetes, confused, a sweet drink is being tried."),
+        CallTemplate(type: "Fall with injury", priority: .p2, transport: 0.66, sceneSeconds: 85, line: "Fell from standing, hip pain, unable to get up."),
+        CallTemplate(type: "Bleeding", priority: .p2, transport: 0.72, sceneSeconds: 70, line: "A cut is bleeding. The caller has firm pressure on it."),
+        CallTemplate(type: "Abdominal pain", priority: .p3, transport: 0.55, sceneSeconds: 75, line: "Strong stomach pain since this morning, no collapse."),
+        CallTemplate(type: "Labour", priority: .p1, transport: 0.96, sceneSeconds: 50, line: "Contractions are close. This is not a planned home birth."),
+        CallTemplate(type: "Poisoning concern", priority: .p1, transport: 0.8, sceneSeconds: 60, line: "Drowsy after taking tablets. Breathing, and a packet is nearby."),
+        CallTemplate(type: "Behavioural crisis", priority: .p3, transport: 0.4, sceneSeconds: 90, line: "Very distressed, talking, and not injured. A friend is with them."),
+        CallTemplate(type: "Minor injury", priority: .p4, transport: 0.25, sceneSeconds: 60, line: "A twisted ankle after a stumble. They can speak normally."),
+        CallTemplate(type: "Unwell, non-urgent", priority: .p4, transport: 0.35, sceneSeconds: 70, line: "Fever and weakness for two days. They are awake and drinking."),
+        CallTemplate(type: "Lift assist", priority: .p4, transport: 0.15, sceneSeconds: 50, line: "A person has slipped to the floor, unhurt, and needs help up.")
+    ]
+
+    static func revenue(priority: Priority, transported: Bool) -> Double {
+        switch priority {
+        case .p1: return transported ? 2400 : 900
+        case .p2: return transported ? 1600 : 620
+        case .p3: return transported ? 980 : 380
+        case .p4: return transported ? 420 : 180
+        }
+    }
+
+    static let poiQueries: [(query: String, kind: String)] = [
+        ("cafe", "cafe"),
+        ("school", "school"),
+        ("pharmacy", "pharmacy"),
+        ("restaurant", "restaurant"),
+        ("clinic", "clinic"),
+        ("library", "library")
+    ]
+}

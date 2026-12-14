@@ -1,0 +1,312 @@
+import Foundation
+
+struct Coordinate: Codable, Hashable {
+    var latitude: Double
+    var longitude: Double
+}
+
+struct Place: Codable, Hashable {
+    var name: String
+    var label: String
+    var coordinate: Coordinate
+}
+
+struct PlaceHit: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var label: String
+    var coordinate: Coordinate
+}
+
+struct Station: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var coordinate: Coordinate
+}
+
+struct Hospital: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var coordinate: Coordinate
+}
+
+struct POI: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var address: String
+    var coordinate: Coordinate
+    var kind: String
+}
+
+struct RoutePath: Codable, Hashable {
+    var coordinates: [Coordinate]
+    var cumulative: [Double]
+    var distance: Double
+    var expectedTravelTime: TimeInterval
+    var fallback: Bool
+
+    var total: Double { cumulative.last ?? 0 }
+}
+
+enum UnitKind: String, Codable, CaseIterable, Hashable {
+    case ambulance
+    case rrv
+    case supervisor
+
+    var label: String {
+        switch self {
+        case .ambulance: return "Ambulance"
+        case .rrv: return "Rapid response"
+        case .supervisor: return "Supervisor"
+        }
+    }
+
+    var price: Int {
+        switch self {
+        case .ambulance: return 22000
+        case .rrv: return 9500
+        case .supervisor: return 14000
+        }
+    }
+}
+
+enum UnitStatus: String, Codable, Hashable {
+    case available
+    case enroute
+    case onscene
+    case transporting
+    case athospital
+    case returning
+    case meal
+    case maintenance
+    case offduty
+    case outfuel
+
+    var label: String {
+        switch self {
+        case .available: return "Available"
+        case .enroute: return "En route"
+        case .onscene: return "On scene"
+        case .transporting: return "Transport"
+        case .athospital: return "At hospital"
+        case .returning: return "Returning"
+        case .meal: return "Meal break"
+        case .maintenance: return "Workshop"
+        case .offduty: return "Off duty"
+        case .outfuel: return "Out of fuel"
+        }
+    }
+
+    var committed: Bool {
+        switch self {
+        case .enroute, .onscene, .transporting, .athospital: return true
+        default: return false
+        }
+    }
+}
+
+enum CrewRole: String, Codable, Hashable {
+    case paramedic
+    case emt
+    case supervisor
+
+    var wage: Double {
+        switch self {
+        case .supervisor: return 58
+        case .paramedic: return 46
+        case .emt: return 34
+        }
+    }
+}
+
+enum CallStatus: String, Codable, Hashable {
+    case pending
+    case assigned
+    case onscene
+    case transporting
+    case athospital
+    case closed
+}
+
+enum Priority: Int, Codable, CaseIterable, Hashable {
+    case p1 = 1
+    case p2 = 2
+    case p3 = 3
+    case p4 = 4
+
+    var targetMinutes: Double {
+        switch self {
+        case .p1: return 8
+        case .p2: return 15
+        case .p3: return 25
+        case .p4: return 45
+        }
+    }
+
+    var short: String { "P\(rawValue)" }
+}
+
+struct CrewMember: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var role: CrewRole
+    var hourly: Double
+    var fatigue: Double
+    var hired: Bool
+    var onDuty: Bool
+    var overtime: Bool
+    var unitId: String?
+    var shiftEndsAt: Double
+    var fedAt: Double
+}
+
+struct Vehicle: Codable, Identifiable, Hashable {
+    var id: String
+    var callsign: String
+    var kind: UnitKind
+    var stationId: String
+    var coordinate: Coordinate
+    var heading: Double
+    var status: UnitStatus
+    var code: Int
+    var fuel: Double
+    var condition: Double
+    var odometerKm: Double
+    var upgrade: Int
+    var incidentId: String?
+    var route: RoutePath?
+    var progress: Double
+    var speedKmh: Double
+    var holdUntil: Double
+    var mealQueued: Bool
+    var routeToken: Int
+}
+
+struct Incident: Codable, Identifiable, Hashable {
+    var id: String
+    var number: String
+    var priority: Priority
+    var type: String
+    var coordinate: Coordinate
+    var address: String
+    var poiId: String
+    var patientName: String
+    var patientAge: Int
+    var patientSex: String
+    var transcript: String
+    var caller: String
+    var needsTransport: Bool
+    var transportChosen: Bool?
+    var hospitalId: String?
+    var hospitalName: String?
+    var status: CallStatus
+    var unitId: String?
+    var openedAt: Double
+    var assignedAt: Double?
+    var responseMinutes: Double?
+    var sceneSeconds: Double
+    var revenue: Double
+}
+
+struct RadioLine: Codable, Identifiable, Hashable {
+    var id: Int
+    var time: Double
+    var text: String
+    var kind: String
+}
+
+struct KPIs: Codable, Hashable {
+    var responses: Int = 0
+    var onTarget: Int = 0
+    var jobs: Int = 0
+    var revenue: Double = 0
+    var payroll: Double = 0
+    var fuelCost: Double = 0
+    var maintenance: Double = 0
+}
+
+struct GameState: Codable, Hashable {
+    var place: Place?
+    var simSeconds: Double
+    var speed: Int
+    var money: Double
+    var stations: [Station]
+    var hospitals: [Hospital]
+    var pois: [POI]
+    var vehicles: [Vehicle]
+    var crew: [CrewMember]
+    var applicants: [CrewMember]
+    var incidents: [Incident]
+    var radio: [RadioLine]
+    var kpis: KPIs
+    var nextIncidentAt: Double
+    var wageAcc: Double
+    var seq: Int
+    var started: Bool
+    var poiCursor: Int
+
+    static func fresh() -> GameState {
+        let start = 7.0 * 3600
+        return GameState(
+            place: nil,
+            simSeconds: start,
+            speed: 1,
+            money: 18500,
+            stations: [],
+            hospitals: [],
+            pois: [],
+            vehicles: [],
+            crew: [],
+            applicants: [],
+            incidents: [],
+            radio: [],
+            kpis: KPIs(),
+            nextIncidentAt: start + 8,
+            wageAcc: 0,
+            seq: 1,
+            started: false,
+            poiCursor: 0
+        )
+    }
+}
+
+enum Prices {
+    static let station = 28000
+    static let hire = 250
+    static let repair = 480
+    static let upgrade = [0, 1400, 2600, 4200]
+}
+
+enum GameClock {
+    static let simPerReal = 8.0
+    static let shift = 12.0 * 3600
+
+    static func text(_ seconds: Double) -> String {
+        var whole = Int(seconds.rounded(.down)) % 86400
+        if whole < 0 { whole += 86400 }
+        let hours = whole / 3600
+        let minutes = (whole % 3600) / 60
+        let secs = whole % 60
+        return String(format: "%02d:%02d:%02d", hours, minutes, secs)
+    }
+
+    static func money(_ value: Double) -> String {
+        let rounded = Int(value.rounded())
+        let sign = rounded < 0 ? "-" : ""
+        let number = NumberFormatter.localizedString(from: NSNumber(value: abs(rounded)), number: .decimal)
+        return "\(sign)$\(number)"
+    }
+}
+
+struct LiveAlert: Identifiable {
+    var id: Int
+    var title: String
+    var body: String
+    var priority: Priority
+    var until: Date
+}
+
+struct ResumeHint {
+    var place: String
+    var clock: String
+}

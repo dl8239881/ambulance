@@ -1,0 +1,1196 @@
+import Combine
+import Foundation
+import UIKit
+import UserNotifications
+import WidgetKit
+
+final class GameStore: NSObject, ObservableObject {
+    static let shared = GameStore()
+
+    @Published private(set) var revision = 0
+    var state = GameState.fresh()
+    var searchHits: [PlaceHit] = []
+    var searching = false
+    var loadingPlace = false
+    var loadError: String?
+    var alert: LiveAlert?
+    var selectedCallId: String?
+    var selectedUnitId: String?
+    var placingStation = false
+    var movingStationId: String?
+    var draftStation: Coordinate?
+    var carMode = false
+    var soundOn = true
+    var hapticsOn = true
+    var alertsOn = false
+    var cameraToken = 0
+    var cameraCenter: Coordinate?
+    var cameraMeters = 4500.0
+    var cameraFit: [Coordinate] = []
+    var bootResume: ResumeHint?
+    var announce = ""
+
+    private let services = MapServices()
+    private var link: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval = 0
+    private var uiAccum = 0.0
+    private var saveAccum = 0.0
+    private var searchGeneration = 0
+    private var placeGeneration = 0
+    private var lastBoard = Date.distantPast
+
+    private override init() {
+        super.init()
+        bootResume = Self.peek()
+        NotificationCenter.default.addObserver(self, selector: #selector(onCommand(_:)), name: .metroCommand, object: nil)
+        let display = CADisplayLink(target: self, selector: #selector(onFrame(_:)))
+        display.add(to: .main, forMode: .common)
+        link = display
+    }
+
+    func poke() {
+        revision += 1
+    }
+
+    @objc private func onFrame(_ link: CADisplayLink) {
+        let now = link.timestamp
+        if lastTimestamp == 0 {
+            lastTimestamp = now
+            return
+        }
+        let dt = min(0.25, max(0, now - lastTimestamp))
+        lastTimestamp = now
+        guard state.started, state.speed > 0 else {
+            if let alert, Date() > alert.until {
+                self.alert = nil
+                poke()
+            }
+            return
+        }
+        let simDelta = dt * GameClock.simPerReal * Double(state.speed)
+        state.simSeconds += simDelta
+        stepVehicles(realDt: dt)
+        stepCrew(simDelta)
+        stepSpawn()
+        if let alert, Date() > alert.until { self.alert = nil }
+        NotificationCenter.default.post(name: .metroMotion, object: nil)
+        uiAccum += dt
+        saveAccum += dt
+        if uiAccum >= 0.25 {
+            uiAccum = 0
+            poke()
+            publishBoard(force: false)
+        }
+        if saveAccum >= 15 {
+            saveAccum = 0
+            saveSilent()
+        }
+    }
+
+    func setSpeed(_ speed: Int) {
+        state.speed = speed
+        Haptics.selection()
+        poke()
+    }
+
+    func toggleSound() {
+        soundOn.toggle()
+        poke()
+    }
+
+    func toggleHaptics() {
+        hapticsOn.toggle()
+        Haptics.enabled = hapticsOn
+        if hapticsOn { Haptics.tap(.medium) }
+        poke()
+    }
+
+    func toggleCar() {
+        carMode.toggle()
+        Haptics.tap(.medium)
+        poke()
+    }
+
+    func search(_ query: String) {
+        searchGeneration += 1
+        let generation = searchGeneration
+        searching = true
+        loadError = nil
+        poke()
+        Task { @MainActor in
+            let hits = await self.services.cities(matching: query)
+            guard generation == self.searchGeneration else { return }
+            self.searchHits = hits
+            self.searching = false
+            if hits.isEmpty { self.loadError = "No places matched that search." }
+            self.poke()
+        }
+    }
+
+    func quick(_ query: String) {
+        searchGeneration += 1
+        let generation = searchGeneration
+        searching = true
+        loadingPlace = true
+        loadError = nil
+        poke()
+        Task { @MainActor in
+            let hits = await self.services.cities(matching: query)
+            guard generation == self.searchGeneration else { return }
+            self.searching = false
+            guard let hit = hits.first else {
+                self.loadingPlace = false
+                self.loadError = "Could not find \(query)."
+                self.poke()
+                return
+            }
+            self.choose(hit)
+        }
+    }
+
+    func choose(_ hit: PlaceHit) {
+        placeGeneration += 1
+        let generation = placeGeneration
+        loadingPlace = true
+        loadError = nil
+        searchHits = []
+        poke()
+        Task { @MainActor in
+            let hospitals = await self.services.hospitals(near: hit.coordinate)
+            guard generation == self.placeGeneration else { return }
+            self.install(hit, hospitals: hospitals, generation: generation)
+        }
+    }
+
+    func selectCall(_ id: String?) {
+        selectedCallId = id
+        if let id, let call = state.incidents.first(where: { $0.id == id }) {
+            cameraFit = [call.coordinate]
+            cameraCenter = call.coordinate
+            cameraMeters = 2500
+            cameraToken += 1
+            if let unit = recommendUnit(for: id) { selectedUnitId = unit.id }
+        }
+        Haptics.tap(.light)
+        poke()
+    }
+
+    func selectUnit(_ id: String?) {
+        selectedUnitId = id
+        if let id, selectedCallId == nil, let unit = state.vehicles.first(where: { $0.id == id }) {
+            cameraCenter = unit.coordinate
+            cameraFit = []
+            cameraMeters = 1800
+            cameraToken += 1
+        }
+        Haptics.tap(.light)
+        poke()
+    }
+
+    func clearSelection() {
+        selectedCallId = nil
+        selectedUnitId = nil
+        poke()
+    }
+
+    func setPriority(_ id: String, _ priority: Priority) {
+        guard let index = state.incidents.firstIndex(where: { $0.id == id }), state.incidents[index].status == .pending else { return }
+        state.incidents[index].priority = priority
+        radio("\(state.incidents[index].number) re-triaged to priority \(priority.rawValue).", kind: "tx")
+        Haptics.selection()
+        publishBoard(force: true)
+        poke()
+    }
+
+    func assign(call callId: String, unit unitId: String, code: Int) {
+        guard let cIndex = state.incidents.firstIndex(where: { $0.id == callId }),
+              let uIndex = state.vehicles.firstIndex(where: { $0.id == unitId }) else { return }
+        let call = state.incidents[cIndex]
+        let unit = state.vehicles[uIndex]
+        guard call.status == .pending, unit.status == .available, canDrive(unit) else {
+            radio("That unit cannot take the call.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        state.incidents[cIndex].status = .assigned
+        state.incidents[cIndex].unitId = unit.id
+        state.incidents[cIndex].assignedAt = state.simSeconds
+        state.vehicles[uIndex].incidentId = call.id
+        state.vehicles[uIndex].code = code
+        state.vehicles[uIndex].mealQueued = false
+        radio("Dispatch to \(unit.callsign), respond code \(code), \(call.type), \(call.address).", kind: "tx")
+        radio("\(unit.callsign) responding, code \(code).", kind: "rx")
+        Haptics.notify(.success)
+        cameraFit = [unit.coordinate, call.coordinate]
+        cameraToken += 1
+        sendUnit(unit.id, to: call.coordinate, status: .enroute)
+        publishBoard(force: true)
+        poke()
+    }
+
+    func setCode(unit id: String, code: Int) {
+        guard let index = vehicleIndex(id), state.vehicles[index].status.committed, state.vehicles[index].code != code else { return }
+        state.vehicles[index].code = code
+        radio("\(state.vehicles[index].callsign) now code \(code).", kind: "tx")
+        Haptics.selection()
+        poke()
+    }
+
+    func standDown(call id: String) {
+        guard let cIndex = state.incidents.firstIndex(where: { $0.id == id }) else { return }
+        let status = state.incidents[cIndex].status
+        guard status != .closed, status != .pending else { return }
+        let unitId = state.incidents[cIndex].unitId
+        closeCall(cIndex, transported: false)
+        if let unitId, let uIndex = vehicleIndex(unitId), state.vehicles[uIndex].incidentId == id {
+            state.vehicles[uIndex].incidentId = nil
+            radio("\(state.vehicles[uIndex].callsign) stood down, returning.", kind: "tx")
+            sendUnit(unitId, to: home(of: state.vehicles[uIndex]), status: .returning)
+        }
+        Haptics.notify(.warning)
+        publishBoard(force: true)
+        poke()
+    }
+
+    func chooseTransport(call id: String, yes: Bool) {
+        guard let cIndex = state.incidents.firstIndex(where: { $0.id == id }),
+              state.incidents[cIndex].status == .onscene,
+              let unitId = state.incidents[cIndex].unitId,
+              vehicleIndex(unitId) != nil else { return }
+        state.incidents[cIndex].transportChosen = yes
+        state.incidents[cIndex].sceneSeconds = 0
+        if let uIndex = vehicleIndex(unitId) { state.vehicles[uIndex].holdUntil = state.simSeconds }
+        Haptics.tap(.medium)
+        if let uIndex = vehicleIndex(unitId) { decideTransport(uIndex, cIndex) }
+        poke()
+    }
+
+    func ptt(_ phrase: String) {
+        radio("Dispatch: \(phrase)", kind: "tx")
+        Haptics.tap(.medium)
+        poke()
+    }
+
+    func beginStation() {
+        guard state.money >= Double(Prices.station) else {
+            radio("Not enough budget for another station.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        placingStation = true
+        movingStationId = nil
+        draftStation = nil
+        radio("Tap the map to site a new station.", kind: "sys")
+        poke()
+    }
+
+    func beginMove(station id: String) {
+        guard let station = state.stations.first(where: { $0.id == id }) else { return }
+        if state.vehicles.contains(where: { $0.stationId == id && $0.status.committed }) {
+            radio("\(station.name) still has a crew committed. Move it when they are home.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        movingStationId = id
+        placingStation = false
+        radio("Tap the map to move \(station.name).", kind: "sys")
+        poke()
+    }
+
+    func mapTapped(_ coordinate: Coordinate) {
+        if let moving = movingStationId, let index = state.stations.firstIndex(where: { $0.id == moving }) {
+            state.stations[index].coordinate = coordinate
+            for vIndex in state.vehicles.indices where state.vehicles[vIndex].stationId == moving && !state.vehicles[vIndex].status.committed && state.vehicles[vIndex].status != .meal {
+                state.vehicles[vIndex].coordinate = coordinate
+            }
+            movingStationId = nil
+            radio("\(state.stations[index].name) relocated.", kind: "sys")
+            Haptics.notify(.success)
+            poke()
+            return
+        }
+        if placingStation {
+            draftStation = coordinate
+            Haptics.selection()
+            poke()
+        }
+    }
+
+    func confirmStation() {
+        guard let draft = draftStation else { return }
+        guard state.money >= Double(Prices.station) else {
+            radio("Not enough budget for another station.", kind: "sys")
+            poke()
+            return
+        }
+        state.money -= Double(Prices.station)
+        let station = Station(id: uid("stn"), name: "Station \(state.stations.count + 1)", coordinate: draft)
+        state.stations.append(station)
+        draftStation = nil
+        placingStation = false
+        radio("\(station.name) is open.", kind: "sys")
+        Haptics.notify(.success)
+        poke()
+    }
+
+    func cancelPlace() {
+        placingStation = false
+        movingStationId = nil
+        draftStation = nil
+        poke()
+    }
+
+    func buy(_ kind: UnitKind) {
+        guard state.money >= Double(kind.price), let station = state.stations.first else {
+            radio("Need \(GameClock.money(Double(kind.price))) for a \(kind.label.lowercased()).", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        state.money -= Double(kind.price)
+        let count = state.vehicles.filter { $0.kind == kind }.count + 1
+        let callsign: String
+        switch kind {
+        case .ambulance: callsign = "MEDIC \(count)"
+        case .rrv: callsign = "RAPID \(count)"
+        case .supervisor: callsign = "SUP \(count)"
+        }
+        var unit = Vehicle(
+            id: uid("unit"),
+            callsign: callsign,
+            kind: kind,
+            stationId: station.id,
+            coordinate: station.coordinate,
+            heading: 0,
+            status: .offduty,
+            code: 2,
+            fuel: 100,
+            condition: 100,
+            odometerKm: 0,
+            upgrade: 0,
+            incidentId: nil,
+            route: nil,
+            progress: 0,
+            speedKmh: 0,
+            holdUntil: 0,
+            mealQueued: false,
+            routeToken: 0
+        )
+        state.vehicles.append(unit)
+        staff(&unit)
+        if let index = vehicleIndex(unit.id) { state.vehicles[index] = unit }
+        radio("\(callsign) added to \(station.name).", kind: "sys")
+        Haptics.notify(.success)
+        poke()
+    }
+
+    func toggleStaff(unit unitId: String, crew crewId: String) {
+        guard let uIndex = vehicleIndex(unitId), let cIndex = state.crew.firstIndex(where: { $0.id == crewId }) else { return }
+        guard !state.vehicles[uIndex].status.committed else { return }
+        if state.crew[cIndex].unitId == unitId {
+            state.crew[cIndex].unitId = nil
+        } else if state.crew[cIndex].unitId == nil && state.crew[cIndex].onDuty {
+            state.crew[cIndex].unitId = unitId
+        }
+        let drive = canDrive(state.vehicles[uIndex])
+        if !drive && state.vehicles[uIndex].status == .available { state.vehicles[uIndex].status = .offduty }
+        if drive && state.vehicles[uIndex].status == .offduty { state.vehicles[uIndex].status = .available }
+        Haptics.selection()
+        poke()
+    }
+
+    func hire(_ id: String) {
+        guard let index = state.applicants.firstIndex(where: { $0.id == id }) else { return }
+        guard state.money >= Double(Prices.hire) else {
+            radio("Not enough budget to hire.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        state.money -= Double(Prices.hire)
+        var crew = state.applicants[index]
+        let role = crew.role
+        crew.hired = true
+        crew.onDuty = true
+        crew.shiftEndsAt = state.simSeconds + GameClock.shift
+        crew.fedAt = state.simSeconds
+        state.crew.append(crew)
+        state.applicants.remove(at: index)
+        state.applicants.append(makeCrew(role: role, hired: false))
+        if let idle = state.vehicles.first(where: { $0.status == .offduty && !canDrive($0) }) {
+            var copy = idle
+            staff(&copy)
+            if let uIndex = vehicleIndex(copy.id) { state.vehicles[uIndex] = copy }
+        }
+        radio("\(crew.name) hired as \(crew.role.rawValue).", kind: "sys")
+        Haptics.notify(.success)
+        poke()
+    }
+
+    func fire(_ id: String) {
+        guard let index = state.crew.firstIndex(where: { $0.id == id }) else { return }
+        let crew = state.crew[index]
+        if let unitId = crew.unitId, let unit = state.vehicles.first(where: { $0.id == unitId }), unit.status.committed {
+            radio("\(crew.name) is on a job and cannot be released.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        state.crew.remove(at: index)
+        if let unitId = crew.unitId, let uIndex = vehicleIndex(unitId), state.vehicles[uIndex].status == .available, !canDrive(state.vehicles[uIndex]) {
+            state.vehicles[uIndex].status = .offduty
+        }
+        radio("\(crew.name) released from the roster.", kind: "sys")
+        Haptics.notify(.warning)
+        poke()
+    }
+
+    func toggleOvertime(_ id: String) {
+        guard let index = state.crew.firstIndex(where: { $0.id == id }) else { return }
+        state.crew[index].overtime.toggle()
+        if state.crew[index].overtime {
+            state.crew[index].onDuty = true
+            state.crew[index].shiftEndsAt = max(state.crew[index].shiftEndsAt, state.simSeconds + 2 * 3600)
+            radio("\(state.crew[index].name) authorised for overtime.", kind: "tx")
+        }
+        Haptics.selection()
+        poke()
+    }
+
+    func startShift(_ id: String) {
+        guard let index = state.crew.firstIndex(where: { $0.id == id }) else { return }
+        state.crew[index].onDuty = true
+        state.crew[index].fatigue = max(0, state.crew[index].fatigue - 18)
+        state.crew[index].shiftEndsAt = state.simSeconds + GameClock.shift
+        state.crew[index].fedAt = state.simSeconds
+        if let unitId = state.crew[index].unitId, let uIndex = vehicleIndex(unitId), state.vehicles[uIndex].status == .offduty, canDrive(state.vehicles[uIndex]) {
+            state.vehicles[uIndex].status = .available
+        }
+        radio("\(state.crew[index].name) started a shift.", kind: "sys")
+        Haptics.notify(.success)
+        poke()
+    }
+
+    func sendMeal(_ id: String) {
+        guard let index = vehicleIndex(id) else { return }
+        if state.vehicles[index].status.committed {
+            state.vehicles[index].mealQueued = true
+            radio("\(state.vehicles[index].callsign) will take a meal after this job.", kind: "sys")
+            poke()
+            return
+        }
+        guard state.vehicles[index].status == .available || state.vehicles[index].status == .offduty else { return }
+        startMeal(index)
+        poke()
+    }
+
+    func refuel(_ id: String) {
+        guard let index = vehicleIndex(id) else { return }
+        let cost = 40 + (100 - state.vehicles[index].fuel) * 0.9
+        guard state.money >= cost else {
+            radio("Not enough budget to refuel.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        state.money -= cost
+        state.kpis.fuelCost += cost
+        let wasDry = state.vehicles[index].status == .outfuel
+        state.vehicles[index].fuel = 100
+        if wasDry {
+            state.vehicles[index].status = canDrive(state.vehicles[index]) ? .available : .offduty
+            if let incidentId = state.vehicles[index].incidentId, let dest = destination(for: state.vehicles[index], incidentId: incidentId) {
+                sendUnit(id, to: dest, status: .enroute)
+            }
+        }
+        radio("\(state.vehicles[index].callsign) refuelled (\(GameClock.money(cost))).", kind: "sys")
+        Haptics.notify(.success)
+        poke()
+    }
+
+    func repair(_ id: String) {
+        guard let index = vehicleIndex(id), !state.vehicles[index].status.committed else { return }
+        guard state.money >= Double(Prices.repair) else {
+            radio("Not enough budget for the workshop.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        state.money -= Double(Prices.repair)
+        state.kpis.maintenance += Double(Prices.repair)
+        state.vehicles[index].condition = 100
+        state.vehicles[index].holdUntil = state.simSeconds + 8 * 60
+        state.vehicles[index].status = .maintenance
+        state.vehicles[index].coordinate = home(of: state.vehicles[index])
+        state.vehicles[index].route = nil
+        radio("\(state.vehicles[index].callsign) in the workshop.", kind: "sys")
+        Haptics.tap(.medium)
+        poke()
+    }
+
+    func upgrade(_ id: String) {
+        guard let index = vehicleIndex(id), state.vehicles[index].upgrade < 3, !state.vehicles[index].status.committed else { return }
+        let cost = Prices.upgrade[state.vehicles[index].upgrade + 1]
+        guard state.money >= Double(cost) else {
+            radio("Not enough budget for that fit-out.", kind: "sys")
+            Haptics.notify(.warning)
+            poke()
+            return
+        }
+        state.money -= Double(cost)
+        state.vehicles[index].upgrade += 1
+        radio("\(state.vehicles[index].callsign) fit-out is now level \(state.vehicles[index].upgrade). Code 1 is a little quicker.", kind: "sys")
+        Haptics.notify(.success)
+        poke()
+    }
+
+    func enableAlerts() {
+        Haptics.tap(.light)
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async {
+                self.alertsOn = granted
+                if granted {
+                    self.radio("Background alerts enabled.", kind: "sys")
+                } else {
+                    self.loadError = "Alerts were not allowed. The live banner inside the game still works."
+                }
+                self.poke()
+            }
+        }
+    }
+
+    func save() {
+        saveSilent()
+        radio("Shift saved on this device.", kind: "sys")
+        bootResume = Self.peek()
+        Haptics.notify(.success)
+        poke()
+    }
+
+    func load() -> Bool {
+        do {
+            let data = try Data(contentsOf: Self.fileURL)
+            let file = try JSONDecoder().decode(SaveFile.self, from: data)
+            guard file.version == 1 else { return false }
+            state = file.state
+            searchHits = []
+            searching = false
+            loadingPlace = false
+            alert = nil
+            if let place = state.place {
+                cameraCenter = place.coordinate
+                cameraMeters = 4500
+                cameraFit = []
+                cameraToken += 1
+            }
+            radio("Saved shift restored.", kind: "sys")
+            Haptics.notify(.success)
+            poke()
+            continuePOIs(generation: placeGeneration)
+            return true
+        } catch {
+            loadError = "That save could not be read."
+            poke()
+            return false
+        }
+    }
+
+    func enteredBackground() {
+        saveSilent()
+        let top = summary()
+        notify(title: top.title, body: top.body)
+        publishBoard(force: true)
+    }
+
+    func recommendUnit(for callId: String) -> Vehicle? {
+        guard let call = state.incidents.first(where: { $0.id == callId }) else { return nil }
+        let options = state.vehicles.filter { $0.status == .available && canDrive($0) }
+        return options.min { lhs, rhs in
+            let left = Geo.meters(from: lhs.coordinate, to: call.coordinate) + (call.needsTransport && lhs.kind == .ambulance ? -400 : 0)
+            let right = Geo.meters(from: rhs.coordinate, to: call.coordinate) + (call.needsTransport && rhs.kind == .ambulance ? -400 : 0)
+            return left < right
+        }
+    }
+
+    func etaLabel(_ unit: Vehicle) -> String {
+        guard unit.route != nil else {
+            return (unit.status == .enroute || unit.status == .transporting) ? "routing…" : ""
+        }
+        let seconds = etaSeconds(unit)
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    func summary() -> (title: String, body: String, priority: String, eta: Int) {
+        let pending = state.incidents.filter { $0.status == .pending }.count
+        let free = state.vehicles.filter { $0.status == .available }.count
+        guard let open = state.incidents.first(where: { $0.status != .closed }) else {
+            return ("Board clear", "\(free) units available", "—", 0)
+        }
+        let unit = state.vehicles.first { $0.id == open.unitId }
+        let eta = unit.map(etaSeconds) ?? 0
+        let who = unit.map { "\($0.callsign) · \($0.status.label)" } ?? "\(pending) waiting"
+        return ("\(open.priority.short) \(open.type)", "\(who) · \(open.address)", open.priority.short, eta)
+    }
+
+    private func install(_ hit: PlaceHit, hospitals: [Hospital], generation: Int) {
+        state = GameState.fresh()
+        state.place = Place(name: hit.name, label: hit.label, coordinate: hit.coordinate)
+        state.hospitals = hospitals
+        state.started = true
+        state.money = 18500
+        state.simSeconds = 7 * 3600
+        state.speed = 1
+        state.nextIncidentAt = state.simSeconds + 8
+        let station = Station(
+            id: uid("stn"),
+            name: "Station 1",
+            coordinate: Coordinate(latitude: hit.coordinate.latitude + 0.004, longitude: hit.coordinate.longitude + 0.003)
+        )
+        state.stations = [station]
+        var medicA = makeCrew(role: .paramedic, hired: true)
+        var medicB = makeCrew(role: .paramedic, hired: true)
+        let unitId = uid("unit")
+        medicA.unitId = unitId
+        medicB.unitId = unitId
+        state.crew = [medicA, medicB]
+        state.applicants = [CrewRole.paramedic, .emt, .supervisor].map { makeCrew(role: $0, hired: false) }
+        state.vehicles = [Vehicle(
+            id: unitId,
+            callsign: "MEDIC 1",
+            kind: .ambulance,
+            stationId: station.id,
+            coordinate: station.coordinate,
+            heading: 0,
+            status: .available,
+            code: 2,
+            fuel: 100,
+            condition: 100,
+            odometerKm: 0,
+            upgrade: 0,
+            incidentId: nil,
+            route: nil,
+            progress: 0,
+            speedKmh: 0,
+            holdUntil: 0,
+            mealQueued: false,
+            routeToken: 0
+        )]
+        loadingPlace = false
+        selectedCallId = nil
+        selectedUnitId = nil
+        placingStation = false
+        movingStationId = nil
+        draftStation = nil
+        cameraCenter = hit.coordinate
+        cameraFit = []
+        cameraMeters = 4500
+        cameraToken += 1
+        let hospitalLine = hospitals.isEmpty
+            ? "\(hit.name) loaded. No hospital came back from the map search. Transport will divert if none appear."
+            : "\(hit.name) loaded. \(hospitals.count) hospitals on the map. Station 1 and MEDIC 1 are up."
+        radio(hospitalLine, kind: "sys")
+        Haptics.notify(.success)
+        poke()
+        publishBoard(force: true)
+        continuePOIs(generation: generation)
+    }
+
+    private func continuePOIs(generation: Int) {
+        guard state.place != nil else { return }
+        guard state.poiCursor < Catalog.poiQueries.count else {
+            if state.pois.isEmpty {
+                loadError = "No street places came back yet. Calls need map places — try the search again."
+                poke()
+            }
+            return
+        }
+        let spec = Catalog.poiQueries[state.poiCursor]
+        let center = state.place?.coordinate ?? Coordinate(latitude: 0, longitude: 0)
+        Task { @MainActor in
+            let batch = await self.services.places(near: center, query: spec.query, kind: spec.kind)
+            guard generation == self.placeGeneration, self.state.place != nil else { return }
+            var known = Set(self.state.pois.map(\.id))
+            for poi in batch where known.insert(poi.id).inserted {
+                self.state.pois.append(poi)
+            }
+            self.state.poiCursor += 1
+            self.poke()
+            self.continuePOIs(generation: generation)
+        }
+    }
+
+    private func stepVehicles(realDt: Double) {
+        for index in state.vehicles.indices {
+            if finishHoldIfNeeded(index) { continue }
+            guard state.vehicles[index].route != nil else { continue }
+            let route = state.vehicles[index].route!
+            let average = route.distance / max(route.expectedTravelTime, 1)
+            let lights = state.vehicles[index].code == 1 && (state.vehicles[index].status == .enroute || state.vehicles[index].status == .transporting)
+            let boost = lights ? (1.42 + Double(state.vehicles[index].upgrade) * 0.04) : 1
+            let tiredness = fatigue(of: state.vehicles[index])
+            let tired = tiredness > 80 ? 0.82 : (tiredness > 60 ? 0.9 : 1)
+            let worn = state.vehicles[index].condition < 25 ? 0.85 : 1
+            let mps = min(36, average * boost * tired * worn)
+            if state.vehicles[index].fuel <= 0 {
+                state.vehicles[index].status = .outfuel
+                state.vehicles[index].speedKmh = 0
+                state.vehicles[index].route = nil
+                radio("\(state.vehicles[index].callsign) is out of fuel.", kind: "rx")
+                Haptics.notify(.warning)
+                continue
+            }
+            let moved = mps * GameClock.simPerReal * Double(state.speed) * realDt
+            state.vehicles[index].progress += moved
+            state.vehicles[index].odometerKm += moved / 1000
+            state.vehicles[index].fuel = max(0, state.vehicles[index].fuel - (moved / 1000) * 3)
+            state.vehicles[index].condition = max(0, state.vehicles[index].condition - (moved / 1000) * 1.4)
+            state.vehicles[index].speedKmh = mps * 3.6
+            if state.vehicles[index].progress >= route.total - 1 {
+                if let end = route.coordinates.last { state.vehicles[index].coordinate = end }
+                arrived(index)
+            } else {
+                let sample = Geo.sample(route: route, distance: state.vehicles[index].progress)
+                state.vehicles[index].coordinate = sample.coordinate
+                state.vehicles[index].heading = sample.heading
+            }
+        }
+    }
+
+    private func finishHoldIfNeeded(_ index: Int) -> Bool {
+        let status = state.vehicles[index].status
+        let holding = status == .onscene || status == .athospital || status == .maintenance || status == .meal
+        guard holding, state.vehicles[index].holdUntil > 0, state.simSeconds >= state.vehicles[index].holdUntil else { return false }
+        let callId = state.vehicles[index].incidentId
+        let callIndex = state.incidents.firstIndex { $0.id == callId }
+        if status == .onscene, let callIndex {
+            decideTransport(index, callIndex)
+            return true
+        }
+        if status == .athospital, let callIndex {
+            closeCall(callIndex, transported: true)
+            state.vehicles[index].incidentId = nil
+            if state.vehicles[index].mealQueued {
+                startMeal(index)
+            } else {
+                sendUnit(state.vehicles[index].id, to: home(of: state.vehicles[index]), status: .returning)
+            }
+            return true
+        }
+        if status == .maintenance {
+            state.vehicles[index].status = canDrive(state.vehicles[index]) ? .available : .offduty
+            radio("\(state.vehicles[index].callsign) back from the workshop.", kind: "sys")
+            return true
+        }
+        if status == .meal {
+            for cIndex in state.crew.indices where state.crew[cIndex].unitId == state.vehicles[index].id {
+                state.crew[cIndex].fatigue = max(0, state.crew[cIndex].fatigue - 42)
+            }
+            state.vehicles[index].status = canDrive(state.vehicles[index]) ? .available : .offduty
+            radio("\(state.vehicles[index].callsign) meal complete, available.", kind: "rx")
+            return true
+        }
+        return false
+    }
+
+    private func arrived(_ index: Int) {
+        let status = state.vehicles[index].status
+        state.vehicles[index].route = nil
+        state.vehicles[index].progress = 0
+        state.vehicles[index].speedKmh = 0
+        let callId = state.vehicles[index].incidentId
+        let callIndex = state.incidents.firstIndex { $0.id == callId }
+        if status == .enroute, let callIndex {
+            state.vehicles[index].status = .onscene
+            state.incidents[callIndex].status = .onscene
+            state.vehicles[index].holdUntil = state.simSeconds + state.incidents[callIndex].sceneSeconds
+            noteResponse(callIndex)
+            radio("\(state.vehicles[index].callsign) on scene at \(state.incidents[callIndex].address).", kind: "rx")
+            Haptics.tap(.medium)
+            publishBoard(force: true)
+            return
+        }
+        if status == .transporting, let callIndex {
+            state.vehicles[index].status = .athospital
+            state.incidents[callIndex].status = .athospital
+            state.vehicles[index].holdUntil = state.simSeconds + 40
+            radio("\(state.vehicles[index].callsign) at \(state.incidents[callIndex].hospitalName ?? "hospital").", kind: "rx")
+            Haptics.tap(.medium)
+            publishBoard(force: true)
+            return
+        }
+        if status == .meal {
+            state.vehicles[index].coordinate = home(of: state.vehicles[index])
+            state.vehicles[index].holdUntil = state.simSeconds + 8 * 60
+            return
+        }
+        if status == .returning {
+            state.vehicles[index].coordinate = home(of: state.vehicles[index])
+            state.vehicles[index].status = canDrive(state.vehicles[index]) ? .available : .offduty
+            radio("\(state.vehicles[index].callsign) available at station.", kind: "rx")
+            publishBoard(force: true)
+            return
+        }
+        state.vehicles[index].status = canDrive(state.vehicles[index]) ? .available : .offduty
+    }
+
+    private func decideTransport(_ uIndex: Int, _ cIndex: Int) {
+        let take = state.incidents[cIndex].transportChosen ?? state.incidents[cIndex].needsTransport
+        if !take {
+            closeCall(cIndex, transported: false)
+            state.vehicles[uIndex].incidentId = nil
+            if state.vehicles[uIndex].mealQueued {
+                startMeal(uIndex)
+            } else {
+                sendUnit(state.vehicles[uIndex].id, to: home(of: state.vehicles[uIndex]), status: .returning)
+            }
+            return
+        }
+        guard let hospital = nearestHospital(to: state.vehicles[uIndex].coordinate) else {
+            radio("No hospital on the map. \(state.vehicles[uIndex].callsign) treating and clearing.", kind: "sys")
+            closeCall(cIndex, transported: false)
+            state.vehicles[uIndex].incidentId = nil
+            sendUnit(state.vehicles[uIndex].id, to: home(of: state.vehicles[uIndex]), status: .returning)
+            return
+        }
+        state.incidents[cIndex].hospitalId = hospital.id
+        state.incidents[cIndex].hospitalName = hospital.name
+        state.incidents[cIndex].status = .transporting
+        if state.incidents[cIndex].priority.rawValue <= 2 { state.vehicles[uIndex].code = 1 }
+        radio("\(state.vehicles[uIndex].callsign) transporting to \(hospital.name), code \(state.vehicles[uIndex].code).", kind: "rx")
+        cameraFit = [state.vehicles[uIndex].coordinate, hospital.coordinate]
+        cameraToken += 1
+        sendUnit(state.vehicles[uIndex].id, to: hospital.coordinate, status: .transporting)
+        publishBoard(force: true)
+    }
+
+    private func stepCrew(_ simDelta: Double) {
+        for index in state.crew.indices {
+            guard state.crew[index].hired, state.crew[index].onDuty else { continue }
+            let unit = state.vehicles.first { $0.id == state.crew[index].unitId }
+            let hard = (unit?.code == 1 && (unit?.status.committed ?? false)) ? 1.35 : 1
+            state.crew[index].fatigue = min(100, state.crew[index].fatigue + simDelta * 0.03 * hard)
+            guard state.simSeconds >= state.crew[index].shiftEndsAt else { continue }
+            if let unit, unit.status.committed {
+                if !state.crew[index].overtime {
+                    state.crew[index].overtime = true
+                    radio("\(state.crew[index].name) held on overtime to finish the job.", kind: "sys")
+                }
+                state.crew[index].shiftEndsAt = state.simSeconds + 30 * 60
+            } else {
+                let unitId = state.crew[index].unitId
+                state.crew[index].onDuty = false
+                state.crew[index].unitId = nil
+                if let unitId, let uIndex = vehicleIndex(unitId), state.vehicles[uIndex].status == .available {
+                    state.vehicles[uIndex].status = canDrive(state.vehicles[uIndex]) ? .available : .offduty
+                }
+                radio("\(state.crew[index].name) shift ended.", kind: "sys")
+            }
+        }
+        state.wageAcc += simDelta
+        guard state.wageAcc >= 60 else { return }
+        let minutes = Int(state.wageAcc / 60)
+        state.wageAcc -= Double(minutes * 60)
+        var pay = 0.0
+        for crew in state.crew where crew.hired && crew.onDuty {
+            pay += (crew.hourly / 60) * Double(minutes) * (crew.overtime ? 1.5 : 1)
+        }
+        state.money -= pay
+        state.kpis.payroll += pay
+    }
+
+    private func stepSpawn() {
+        guard state.place != nil, !state.pois.isEmpty, state.simSeconds >= state.nextIncidentAt else { return }
+        let before = state.incidents.count
+        spawnIncident()
+        guard state.incidents.count != before else { return }
+        state.nextIncidentAt = state.simSeconds + Double.random(in: 70...180)
+    }
+
+    private func spawnIncident() {
+        guard let station = state.stations.first else { return }
+        let open = state.incidents.filter { $0.status != .closed }
+        guard open.count < 4 else { return }
+        let used = Set(open.map(\.poiId))
+        let pool = state.pois.filter { poi in
+            guard !used.contains(poi.id) else { return false }
+            let distance = Geo.meters(from: poi.coordinate, to: station.coordinate)
+            return distance > 600 && distance < 6500
+        }
+        let wider = pool.isEmpty ? state.pois.filter { !used.contains($0.id) } : pool
+        guard let poi = wider.randomElement(), let template = Catalog.calls.randomElement() else { return }
+        var priority = template.priority
+        if Double.random(in: 0...1) < 0.22, let nudged = Priority(rawValue: template.priority.rawValue + (Bool.random() ? -1 : 1)) {
+            priority = nudged
+        }
+        let age = Double.random(in: 0...1) < 0.12 ? Int.random(in: 2...15) : Int.random(in: 18...89)
+        let sex = Bool.random() ? "female" : "male"
+        let patient = Catalog.personName()
+        let caller = Catalog.personName()
+        let needsTransport = Double.random(in: 0...1) < template.transport
+        let who = age < 16 ? "a \(age)-year-old child" : "a \(age)-year-old \(sex)"
+        let transcript = "\(caller) is at \(poi.name). They report \(who), \(patient). \(template.line) \(needsTransport ? "They are asking for transport." : "They are not sure transport will be needed.")"
+        let incident = Incident(
+            id: uid("call"),
+            number: "C-\(1000 + state.incidents.count + 1)",
+            priority: priority,
+            type: template.type,
+            coordinate: poi.coordinate,
+            address: poi.address,
+            poiId: poi.id,
+            patientName: patient,
+            patientAge: age,
+            patientSex: age < 16 ? "child" : sex,
+            transcript: transcript,
+            caller: caller,
+            needsTransport: needsTransport,
+            transportChosen: nil,
+            hospitalId: nil,
+            hospitalName: nil,
+            status: .pending,
+            unitId: nil,
+            openedAt: state.simSeconds,
+            assignedAt: nil,
+            responseMinutes: nil,
+            sceneSeconds: template.sceneSeconds,
+            revenue: 0
+        )
+        state.incidents.insert(incident, at: 0)
+        announce = "New priority \(priority.rawValue) \(template.type) at \(poi.address)"
+        alert = LiveAlert(id: state.seq, title: "\(priority.short) · \(template.type)", body: poi.address, priority: priority, until: Date().addingTimeInterval(7))
+        radio("Call \(incident.number), priority \(priority.rawValue), \(template.type), \(poi.address).", kind: "rx")
+        if soundOn { RadioAudio.shared.alert(priority: priority) }
+        Haptics.notify(priority == .p1 ? .error : .warning)
+        UIAccessibility.post(notification: .announcement, argument: announce)
+        if UIApplication.shared.applicationState != .active {
+            notify(title: alert?.title ?? "New call", body: poi.address)
+        }
+        updateBadge()
+        publishBoard(force: true)
+    }
+
+    private func closeCall(_ index: Int, transported: Bool) {
+        guard state.incidents[index].status != .closed else { return }
+        let pay = Catalog.revenue(priority: state.incidents[index].priority, transported: transported)
+        state.incidents[index].revenue = pay
+        state.incidents[index].status = .closed
+        state.money += pay
+        state.kpis.revenue += pay
+        state.kpis.jobs += 1
+        radio("\(state.incidents[index].number) closed. \(transported ? "Transported" : "Treated on scene"). Revenue \(GameClock.money(pay)).", kind: "sys")
+        updateBadge()
+    }
+
+    private func noteResponse(_ index: Int) {
+        guard state.incidents[index].responseMinutes == nil, let assigned = state.incidents[index].assignedAt else { return }
+        let minutes = (state.simSeconds - assigned) / 60
+        state.incidents[index].responseMinutes = minutes
+        state.kpis.responses += 1
+        if minutes <= state.incidents[index].priority.targetMinutes { state.kpis.onTarget += 1 }
+        let label = String(format: "%d:%02d", Int(minutes), Int((minutes - Double(Int(minutes))) * 60))
+        radio("\(state.incidents[index].number) on scene in \(label). Target \(Int(state.incidents[index].priority.targetMinutes)):00.", kind: "sys")
+    }
+
+    private func startMeal(_ index: Int) {
+        state.vehicles[index].mealQueued = false
+        state.vehicles[index].holdUntil = 0
+        let id = state.vehicles[index].id
+        for cIndex in state.crew.indices where state.crew[cIndex].unitId == id {
+            state.crew[cIndex].fedAt = state.simSeconds
+        }
+        radio("\(state.vehicles[index].callsign) off the air for a meal break.", kind: "rx")
+        sendUnit(id, to: home(of: state.vehicles[index]), status: .meal)
+    }
+
+    private func sendUnit(_ id: String, to dest: Coordinate, status: UnitStatus) {
+        guard let index = vehicleIndex(id) else { return }
+        state.vehicles[index].routeToken += 1
+        let token = state.vehicles[index].routeToken
+        let origin = state.vehicles[index].coordinate
+        state.vehicles[index].status = status
+        state.vehicles[index].route = nil
+        state.vehicles[index].progress = 0
+        state.vehicles[index].speedKmh = 0
+        Task { @MainActor in
+            let path = await self.services.route(from: origin, to: dest)
+            guard let index = self.vehicleIndex(id),
+                  self.state.vehicles[index].routeToken == token,
+                  self.state.vehicles[index].status == status else { return }
+            self.state.vehicles[index].route = path
+            self.state.vehicles[index].progress = 0
+            if path.fallback {
+                self.radio("\(self.state.vehicles[index].callsign) has no road route. Using a slow direct estimate.", kind: "sys")
+            }
+            self.poke()
+        }
+    }
+
+    private func staff(_ unit: inout Vehicle) {
+        let need = unit.kind == .ambulance ? 2 : 1
+        let pool = state.crew.indices.filter { index in
+            let crew = state.crew[index]
+            guard crew.hired, crew.onDuty, crew.unitId == nil else { return false }
+            if unit.kind == .supervisor { return crew.role == .supervisor }
+            return true
+        }
+        for index in pool.prefix(need) {
+            state.crew[index].unitId = unit.id
+        }
+        unit.status = canDrive(unit) ? .available : .offduty
+    }
+
+    private func canDrive(_ unit: Vehicle) -> Bool {
+        if unit.fuel <= 0 || unit.condition <= 0 { return false }
+        let crew = state.crew.filter { $0.unitId == unit.id && $0.hired && $0.onDuty }
+        if crew.isEmpty { return false }
+        if unit.kind == .supervisor && !crew.contains(where: { $0.role == .supervisor }) { return false }
+        return true
+    }
+
+    private func fatigue(of unit: Vehicle) -> Double {
+        let crew = state.crew.filter { $0.unitId == unit.id && $0.onDuty }
+        guard !crew.isEmpty else { return 0 }
+        return crew.reduce(0) { $0 + $1.fatigue } / Double(crew.count)
+    }
+
+    private func home(of unit: Vehicle) -> Coordinate {
+        state.stations.first { $0.id == unit.stationId }?.coordinate ?? unit.coordinate
+    }
+
+    private func vehicleIndex(_ id: String) -> Int? {
+        state.vehicles.firstIndex { $0.id == id }
+    }
+
+    private func nearestHospital(to coordinate: Coordinate) -> Hospital? {
+        state.hospitals.min { Geo.meters(from: coordinate, to: $0.coordinate) < Geo.meters(from: coordinate, to: $1.coordinate) }
+    }
+
+    private func destination(for unit: Vehicle, incidentId: String) -> Coordinate? {
+        guard let call = state.incidents.first(where: { $0.id == incidentId }) else { return nil }
+        if call.status == .pending || call.status == .assigned { return call.coordinate }
+        if let hospitalId = call.hospitalId, let hospital = state.hospitals.first(where: { $0.id == hospitalId }) {
+            return hospital.coordinate
+        }
+        return call.coordinate
+    }
+
+    private func etaSeconds(_ unit: Vehicle) -> Int {
+        guard let route = unit.route else { return 0 }
+        let left = max(0, route.total - unit.progress)
+        let mps = max(3, unit.speedKmh / 3.6)
+        return Int((left / mps).rounded())
+    }
+
+    private func radio(_ text: String, kind: String) {
+        state.seq += 1
+        state.radio.insert(RadioLine(id: state.seq, time: state.simSeconds, text: text, kind: kind), at: 0)
+        if state.radio.count > 80 { state.radio.removeLast(state.radio.count - 80) }
+        if kind != "sys", soundOn { RadioAudio.shared.chirp() }
+    }
+
+    private func uid(_ prefix: String) -> String {
+        state.seq += 1
+        return "\(prefix)-\(state.seq)"
+    }
+
+    private func makeCrew(role: CrewRole, hired: Bool) -> CrewMember {
+        CrewMember(
+            id: uid("crew"),
+            name: Catalog.personName(),
+            role: role,
+            hourly: role.wage,
+            fatigue: hired ? 4 : 0,
+            hired: hired,
+            onDuty: hired,
+            overtime: false,
+            unitId: nil,
+            shiftEndsAt: hired ? state.simSeconds + GameClock.shift : 0,
+            fedAt: hired ? state.simSeconds : 0
+        )
+    }
+
+    private func updateBadge() {
+        let pending = state.incidents.filter { $0.status == .pending }.count
+        UIApplication.shared.applicationIconBadgeNumber = pending
+    }
+
+    private func notify(title: String, body: String) {
+        guard alertsOn else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private func publishBoard(force: Bool) {
+        let now = Date()
+        if !force && now.timeIntervalSince(lastBoard) < 4 { return }
+        lastBoard = now
+        let top = summary()
+        let snapshot = BoardSnapshot(
+            place: state.place?.name ?? "",
+            pending: state.incidents.filter { $0.status == .pending }.map {
+                BoardCall(id: $0.id, number: $0.number, priority: $0.priority.rawValue, type: $0.type, address: $0.address)
+            },
+            units: state.vehicles.map {
+                BoardUnit(id: $0.id, callsign: $0.callsign, status: $0.status.rawValue, fuel: Int($0.fuel.rounded()))
+            },
+            top: BoardTop(title: top.title, detail: top.body, priority: top.priority, etaSeconds: top.eta)
+        )
+        BoardStore.write(snapshot)
+        WidgetCenter.shared.reloadAllTimelines()
+        LiveBoard.update(title: top.title, detail: top.body, priority: top.priority, eta: top.eta)
+        NotificationCenter.default.post(name: .metroSnapshot, object: nil)
+    }
+
+    private func saveSilent() {
+        guard state.started else { return }
+        do {
+            let data = try JSONEncoder().encode(SaveFile(version: 1, state: state))
+            try data.write(to: Self.fileURL, options: .atomic)
+        } catch {
+            return
+        }
+    }
+
+    private static func peek() -> ResumeHint? {
+        guard let data = try? Data(contentsOf: fileURL),
+              let file = try? JSONDecoder().decode(SaveFile.self, from: data),
+              file.version == 1,
+              let place = file.state.place else { return nil }
+        return ResumeHint(place: place.name, clock: GameClock.text(file.state.simSeconds))
+    }
+
+    private static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("metro-dispatch-save.json")
+    }
+
+    @objc private func onCommand(_ note: Notification) {
+        guard let info = note.userInfo, let action = info["action"] as? String else { return }
+        let codeNumber = info["code"] as? Int ?? (info["code"] as? NSNumber)?.intValue ?? 1
+        let code = codeNumber == 2 ? 2 : 1
+        if action == "assign", let callId = info["incidentId"] as? String {
+            var unitId = info["unitId"] as? String ?? ""
+            if unitId.isEmpty, let recommended = recommendUnit(for: callId) { unitId = recommended.id }
+            guard !unitId.isEmpty else {
+                radio("No unit is available for that call.", kind: "sys")
+                poke()
+                return
+            }
+            assign(call: callId, unit: unitId, code: code)
+        } else if action == "ptt" {
+            ptt("Status check. All units, confirm.")
+        }
+    }
+}
+
+private struct SaveFile: Codable {
+    var version: Int
+    var state: GameState
+}

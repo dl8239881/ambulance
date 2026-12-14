@@ -1,0 +1,46 @@
+name: Unsigned iOS IPA
+
+# Unsigned MetroDispatch.ipa for sideloading (appdb, Sideloadly, AltStore).
+# Runs after this repo is mirrored to GitHub. CarPlay, the App Group, and the
+# widget need a real Apple provisioning profile; this job does not sign.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate the Xcode project
+        run: xcodegen generate
+      - name: Archive without code signing
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project MetroDispatch.xcodeproj \
+            -scheme MetroDispatch \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/MetroDispatch.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            archive
+          APP="$(find "$PWD/build/MetroDispatch.xcarchive/Products/Applications" -name '*.app' -type d | head -1)"
+          test -n "$APP"
+          rm -rf "$PWD/Payload"
+          mkdir -p "$PWD/Payload"
+          cp -R "$APP" "$PWD/Payload/"
+          zip -qry "$PWD/MetroDispatch-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MetroDispatch-unsigned-ipa
+          path: MetroDispatch-unsigned.ipa
+          if-no-files-found: error
