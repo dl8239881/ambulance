@@ -145,7 +145,7 @@ struct PSWordmark: View {
                 .scaledToFill()
                 .frame(width: mark, height: mark)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 1))
+                .overlay(Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 1))
                 .shadow(color: ConsoleColor.accent.opacity(0.85), radius: mark * 0.18)
             if showsTitle {
                 VStack(alignment: .leading, spacing: 0) {
@@ -186,10 +186,10 @@ struct WorkflowRail: View {
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(on ? ConsoleColor.accent : Color.white.opacity(0.06))
-                        .foregroundColor(on ? .white : ConsoleColor.muted)
+                        .background(on ? ConsoleColor.accent : Color(.tertiarySystemFill))
+                        .foregroundColor(on ? .white : .primary)
                         .clipShape(Capsule())
-                        .overlay(Capsule().stroke(on ? Color.white.opacity(0.35) : Color.white.opacity(0.08)))
+                        .overlay(Capsule().stroke(on ? Color.white.opacity(0.35) : Color.secondary.opacity(0.25)))
                 }
             }
         }

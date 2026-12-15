@@ -1,46 +1,5 @@
 import SwiftUI
 
-struct BrandBar: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            ZStack {
-                Circle().fill(Color.white.opacity(0.08))
-                Text("M")
-                    .font(.system(size: 14, weight: .heavy, design: .rounded))
-            }
-            .frame(width: 28, height: 28)
-            .overlay(Circle().stroke(Color.white.opacity(0.2), lineWidth: 1))
-            Text("MOTOSOL")
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(1.1)
-                .foregroundColor(ConsoleColor.muted)
-            Circle().fill(ConsoleColor.muted).frame(width: 3, height: 3)
-            Text("PSCORE EMS CAD")
-                .font(.system(size: 11, weight: .heavy))
-                .tracking(0.8)
-            Spacer(minLength: 4)
-            Text("STJ GERO")
-                .font(.system(size: 10, weight: .bold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(ConsoleColor.ok.opacity(0.2)))
-                .foregroundColor(ConsoleColor.ok)
-            HStack(spacing: 4) {
-                Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold))
-                Text("AES-256").font(.system(size: 10, weight: .bold))
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(ConsoleColor.amber.opacity(0.18)))
-            .foregroundColor(ConsoleColor.amber)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .glassGroup()
-        .commandCard()
-    }
-}
-
 struct DispatchHome: View {
     @EnvironmentObject private var game: GameStore
 
@@ -115,39 +74,21 @@ struct IncidentRow: View {
     var assigned: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(call.number)
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                Text(call.number).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text(EMSCopy.priorityName(call.priority, emergency: call.emergency == true).uppercased())
-                    .font(.system(size: 10, weight: .heavy))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true).opacity(0.2)))
-                    .foregroundColor(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true))
+                Text(EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
+                    .font(.caption)
+                    .foregroundStyle(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true))
             }
-            Text(call.type).font(.system(size: 18, weight: .bold))
-            Text(call.transcript).font(.system(size: 13)).foregroundColor(ConsoleColor.muted).lineLimit(1)
-            HStack(spacing: 6) {
-                Image(systemName: "mappin").font(.system(size: 11)).foregroundColor(ConsoleColor.amber)
-                Text(call.address).font(.system(size: 13)).lineLimit(1)
-            }
-            HStack {
-                Image(systemName: "clock").font(.system(size: 11)).foregroundColor(ConsoleColor.muted)
-                Text(GameClock.meridian(call.openedAt)).font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
-                Spacer()
-                Text("\(max(assigned, call.unitId == nil ? 0 : 1)) unit(s) assigned")
-                    .font(.system(size: 12))
-                    .foregroundColor(ConsoleColor.muted)
-            }
+            Text(call.type).font(.headline)
+            Text(call.address).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Text("\(max(assigned, call.unitId == nil ? 0 : 1)) assigned · \(GameClock.meridian(call.openedAt))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .commandCard()
+        .padding(.vertical, 4)
     }
 }
 
@@ -432,65 +373,20 @@ struct ProtocolScreen: View {
 
     var body: some View {
         let rows = ProtocolLibrary.entries.filter { filter == "All" || $0.category == filter }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Protocol Library")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(.white.opacity(0.12))
-                Text("PROTOCOL REFERENCE")
-                    .font(.system(size: 12, weight: .heavy))
-                    .tracking(0.8)
-                    .foregroundColor(ConsoleColor.danger)
-                HStack {
-                    tile("\(ProtocolLibrary.entries.count)", "PROTOCOLS")
-                    tile("\(ProtocolLibrary.categories)", "CATEGORIES")
-                    tile("\(ProtocolLibrary.pathways)", "CARE PATHS")
-                }
-                Text("FILTER")
-                    .font(.system(size: 12, weight: .heavy))
-                    .tracking(0.8)
-                    .foregroundColor(ConsoleColor.muted)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(filters, id: \.self) { item in
-                            Button(item) { filter = item }
-                                .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(Capsule().fill(filter == item ? Color(red: 0.95, green: 0.35, blue: 0.5) : Color.white.opacity(0.06)))
-                        }
-                    }
-                }
+        List {
+            Picker("Category", selection: $filter) {
+                ForEach(filters, id: \.self) { Text($0) }
+            }
+            Section("Protocols") {
                 ForEach(rows) { item in
-                    HStack(spacing: 10) {
-                        Image(systemName: item.symbol)
-                            .frame(width: 36, height: 36)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(item.tint.opacity(0.2)))
-                            .foregroundColor(item.tint)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name).font(.system(size: 16, weight: .bold))
-                            Text(item.summary).font(.system(size: 12)).foregroundColor(ConsoleColor.muted).lineLimit(2)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(item.name, systemImage: item.symbol)
+                        Text(item.summary).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    .padding(12)
-                    .commandCard()
                 }
             }
-            .padding(16)
         }
-        .navigationTitle("Protocol Library")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func tile(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value).font(.system(size: 28, weight: .bold)).foregroundColor(ConsoleColor.danger)
-            Text(label).font(.system(size: 10, weight: .heavy)).foregroundColor(ConsoleColor.muted)
-        }
-        .frame(maxWidth: .infinity, minHeight: 72)
-        .commandCard()
+        .navigationTitle("Protocols")
     }
 }
 
@@ -503,113 +399,43 @@ struct CreateIncidentSheet: View {
     @State private var priority = Priority.p2
     @State private var emergency = false
     @State private var details = ""
-
     private let types = ["Chest pain", "Breathing problem", "Collapse", "Road crash", "Seizure", "Fall with injury", "Welfare check", "Lift assist"]
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Cancel") { dismiss() }
-                    .font(.system(size: 16, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
-                    .foregroundColor(ConsoleColor.amber)
-                Spacer()
-                Text("New Incident").font(.system(size: 17, weight: .bold))
-                Spacer()
-                Button("Create") { submit() }
-                    .font(.system(size: 16, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
-                    .foregroundColor(ConsoleColor.amber)
+        Form {
+            Section("Location") {
+                TextField("Title", text: $title)
+                TextField("Street or landmark", text: $address)
+                LabeledContent("Near", value: String(format: "%.4f, %.4f", game.cameraCenter?.latitude ?? Geraldton.coordinate.latitude, game.cameraCenter?.longitude ?? Geraldton.coordinate.longitude))
             }
-            .padding()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Image(systemName: "mappin.circle.fill").foregroundColor(ConsoleColor.amber)
-                        VStack(alignment: .leading) {
-                            Text("Create Incident").font(.system(size: 20, weight: .bold))
-                            Text(String(format: "%.4f, %.4f", game.cameraCenter?.latitude ?? Geraldton.coordinate.latitude, game.cameraCenter?.longitude ?? Geraldton.coordinate.longitude))
-                                .font(.system(size: 12))
-                                .foregroundColor(ConsoleColor.muted)
-                        }
-                    }
-                    Rectangle().fill(ConsoleColor.amber).frame(height: 2)
-                    VStack(alignment: .leading, spacing: 8) {
-                        field("TITLE", "Incident title", $title)
-                        field("ADDRESS", "Street / landmark", $address)
-                    }
-                    .padding(12)
-                    .goldRule()
-                    .commandCard()
-                    Text("INCIDENT TYPE")
-                        .font(.system(size: 12, weight: .heavy))
-                        .tracking(0.8)
-                        .foregroundColor(ConsoleColor.danger)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(types, id: \.self) { item in
-                                Button(item) { type = item; if title.isEmpty { title = item } }
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(Capsule().fill(type == item ? Color.white.opacity(0.14) : Color.white.opacity(0.06)))
-                                    .overlay(Capsule().stroke(type == item ? ConsoleColor.amber : Color.clear))
-                            }
-                        }
-                    }
-                    Text("PRIORITY")
-                        .font(.system(size: 12, weight: .heavy))
-                        .tracking(0.8)
-                        .foregroundColor(ConsoleColor.danger)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            priorityChip("Priority 2", .p3, false, filled: false)
-                            priorityChip("Priority 1", .p2, false, filled: true)
-                            priorityChip("Critical", .p1, false, filled: false)
-                            priorityChip("Emergency", .p1, true, filled: false)
-                        }
-                    }
-                    Text("DETAILS")
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundColor(ConsoleColor.muted)
-                    TextField("Optional description", text: $details, axis: .vertical)
-                        .lineLimit(3...6)
-                        .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
-                    Text("Nearest available crew will be offered this incident.")
-                        .font(.system(size: 13))
-                        .foregroundColor(ConsoleColor.muted)
+            Section("Type") {
+                Picker("Call type", selection: $type) {
+                    ForEach(types, id: \.self) { Text($0) }
                 }
-                .padding(16)
+                Picker("Priority", selection: $priority) {
+                    Text("Critical").tag(Priority.p1)
+                    Text("Priority 1").tag(Priority.p2)
+                    Text("Priority 2").tag(Priority.p3)
+                    Text("Non-critical").tag(Priority.p4)
+                }
+                Toggle("Emergency", isOn: $emergency)
+            }
+            Section("Details") {
+                TextField("Optional description", text: $details, axis: .vertical)
+                    .lineLimit(3...6)
+            }
+            Section {
+                Text("Nearest available crew will be offered this incident.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
-        .background(ConsoleColor.bg)
-    }
-
-    private func field(_ label: String, _ prompt: String, _ text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.system(size: 11, weight: .heavy)).tracking(0.8).foregroundColor(ConsoleColor.muted)
-            TextField(prompt, text: text)
-            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+        .navigationTitle("New incident")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) { Button("Create") { submit() } }
         }
-    }
-
-    private func priorityChip(_ name: String, _ value: Priority, _ isEmergency: Bool, filled: Bool) -> some View {
-        let on = emergency == isEmergency && priority == value && (isEmergency || emergency == false)
-        return Button(name) {
-            priority = value
-            emergency = isEmergency
-        }
-        .font(.system(size: 14, weight: .bold))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Capsule().fill(on && (filled || isEmergency || value == .p1) ? (value == .p2 && !isEmergency ? ConsoleColor.amber : ConsoleColor.danger.opacity(0.85)) : Color.white.opacity(0.06)))
-        .foregroundColor(on && value == .p2 && !isEmergency ? .black : .white)
-        .overlay(Capsule().stroke(on ? ConsoleColor.amber : Color.white.opacity(0.08)))
     }
 
     private func submit() {
@@ -627,144 +453,88 @@ struct IncidentDetailSheet: View {
         Group {
             if let call = game.state.incidents.first(where: { $0.id == callId }) {
                 let assigned = game.state.vehicles.filter { $0.incidentId == call.id }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Spacer()
-                            Button("Done") { dismiss() }
-                                .font(.system(size: 16, weight: .bold))
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(Capsule().fill(Color.white.opacity(0.08)))
-                                .foregroundColor(ConsoleColor.amber)
-                        }
-                        Text("Incident")
-                            .font(.system(size: 40, weight: .bold))
-                            .foregroundColor(.white.opacity(0.08))
-                        VStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 28))
-                                .foregroundColor(ConsoleColor.amber)
-                                .frame(width: 54, height: 54)
-                                .background(Circle().fill(ConsoleColor.amber.opacity(0.15)))
-                            Text(call.type).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center)
-                            Text(call.number)
-                                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Capsule().fill(Color.white.opacity(0.08)))
-                            HStack {
-                                Text(EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
-                                    .font(.system(size: 12, weight: .bold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true).opacity(0.2)))
-                                    .foregroundColor(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true))
-                                Text(call.status.label)
-                                    .font(.system(size: 12, weight: .bold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill(ConsoleColor.danger.opacity(0.2)))
-                                    .foregroundColor(ConsoleColor.danger)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(16)
-                        .goldRule()
-                        .commandCard()
-                        VStack(spacing: 0) {
-                            row("INCIDENT #", call.number)
-                            row("CALL TYPE", call.type)
-                            row("PROTOCOL", EMSCopy.pathway(call.type))
-                            row("PATIENTS", "\(call.patientCount)")
-                            row("COMPLAINT", call.complaint ?? call.transcript)
-                            row("TRIAGE", EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
-                            row("HOSPITAL", call.hospitalName ?? "Not chosen")
-                            row("CREWS", assigned.map(\.callsign).joined(separator: ", ").isEmpty ? "None" : assigned.map(\.callsign).joined(separator: ", "))
-                            row("CORONER", call.reportableDeath == true ? "Reportable" : (call.deceased ? "Doctor to certify" : "—"))
-                            row("ADDRESS", call.address)
-                            row("TIME", GameClock.meridian(call.openedAt))
-                            row("STATUS", call.status.label)
-                        }
-                        .padding(.vertical, 6)
-                        .goldRule()
-                        .commandCard()
-                        if call.status == .pending {
-                            let unit = game.state.vehicles.first { $0.id == game.selectedUnitId && $0.status == .available } ?? game.recommendUnit(for: call.id)
-                            if let unit {
+                let available = game.state.vehicles.filter { $0.status == .available && $0.id != call.unitId }
+                Form {
+                    Section(call.number) {
+                        LabeledContent("Call type", value: call.type)
+                        LabeledContent("Protocol", value: EMSCopy.pathway(call.type))
+                        LabeledContent("Patients", value: "\(call.patientCount)")
+                        LabeledContent("Complaint", value: call.complaint ?? call.transcript)
+                        LabeledContent("Triage", value: EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
+                        LabeledContent("Hospital", value: call.hospitalName ?? "Not chosen")
+                        LabeledContent("Crews", value: assigned.map(\.callsign).joined(separator: ", ").isEmpty ? "None" : assigned.map(\.callsign).joined(separator: ", "))
+                        LabeledContent("Coroner", value: call.reportableDeath == true ? "Reportable" : (call.deceased ? "Doctor to certify" : "—"))
+                        LabeledContent("Address", value: call.address)
+                        LabeledContent("Time", value: GameClock.meridian(call.openedAt))
+                        LabeledContent("Status", value: call.status.label)
+                    }
+                    if call.status == .pending {
+                        Section("Assign") {
+                            ForEach(available) { unit in
                                 Button("Assign \(unit.callsign)") {
                                     game.assign(call: call.id, unit: unit.id, code: call.priority.rawValue <= 2 ? 1 : 2)
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(ConsoleColor.amber)
                             }
+                            if available.isEmpty { Text("No unit available").foregroundStyle(.secondary) }
                         }
-                        if call.deathSuspected || call.deceased {
-                            if call.lifeExtinctAt == nil {
-                                Button("Confirm life extinct") { game.confirmLifeExtinct(call.id) }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(ConsoleColor.amber)
-                            }
-                            if call.reportableDeath == true {
-                                Button("Notify coroner") { game.notifyCoroner(call.id) }
-                                    .buttonStyle(.bordered)
-                                    .tint(ConsoleColor.amber)
-                            }
-                            if let extinct = call.lifeExtinctAt {
-                                Text("Life extinct \(GameClock.text(extinct))")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(ConsoleColor.muted)
-                            }
-                        }
-                        if ClinicalRules.needsPolice(type: call.type) || call.suicidal || call.violent {
-                            Button("Request Police Assist") { game.requestPoliceAssist(call.id) }.buttonStyle(.bordered)
-                            Button("Stage Nearby") { game.stageNearby(call.id) }.buttonStyle(.bordered)
-                            Button("Authorise Sedation") { game.authoriseSedation(call.id) }.buttonStyle(.bordered)
-                        }
-                        if call.status == .onscene {
-                            Button("Transport") { game.chooseTransport(call: call.id, yes: true) }.buttonStyle(.borderedProminent).tint(ConsoleColor.amber)
-                            Button("Treat and release") { game.chooseTransport(call: call.id, yes: false) }.buttonStyle(.bordered)
-                        }
-                        if call.status == .onscene || call.status == .enroute || call.status == .transporting {
-                            Button("Stand down") { game.standDown(call: call.id) }
-                                .foregroundColor(ConsoleColor.danger)
-                            if let unitId = call.unitId {
-                                HStack {
-                                    Button("Code 1") { game.setCode(unit: unitId, code: 1) }.buttonStyle(.bordered)
-                                    Button("Code 2") { game.setCode(unit: unitId, code: 2) }.buttonStyle(.bordered)
-                                }
+                    }
+                    if call.status.isOpen && call.status != .pending {
+                        Section("Support") {
+                            ForEach(available) { unit in
+                                Button("Support \(unit.callsign)") { game.assignSupport(call: call.id, unit: unit.id) }
                             }
                         }
                     }
-                    .padding(16)
+                    if ClinicalRules.needsPolice(type: call.type) || call.suicidal || call.violent {
+                        Section("Scene safety") {
+                            Button("Request Police Assist") { game.requestPoliceAssist(call.id) }
+                            Button("Stage Nearby") { game.stageNearby(call.id) }
+                            Button("Authorise Sedation") { game.authoriseSedation(call.id) }
+                        }
+                    }
+                    if call.deathSuspected || call.deceased {
+                        Section("Death") {
+                            if call.lifeExtinctAt == nil {
+                                Button("Confirm life extinct") { game.confirmLifeExtinct(call.id) }
+                            }
+                            if call.reportableDeath == true {
+                                Button("Notify coroner") { game.notifyCoroner(call.id) }
+                            }
+                            if let extinct = call.lifeExtinctAt {
+                                LabeledContent("Life extinct", value: GameClock.text(extinct))
+                            }
+                        }
+                    }
+                    if call.status == .onscene {
+                        Section("Outcome") {
+                            Button("Transport") { game.chooseTransport(call: call.id, yes: true) }
+                            Button("Treat and release") { game.chooseTransport(call: call.id, yes: false) }
+                        }
+                    }
+                    if call.status == .onscene || call.status == .enroute || call.status == .transporting {
+                        Section("Response") {
+                            if let unitId = call.unitId {
+                                Button("Code 1") { game.setCode(unit: unitId, code: 1) }
+                                Button("Code 2") { game.setCode(unit: unitId, code: 2) }
+                            }
+                            Button("Stand down", role: .destructive) { game.standDown(call: call.id) }
+                        }
+                    }
                 }
+                .navigationTitle(call.number)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             } else {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
                     Text("That incident is no longer on the board.")
-                        .foregroundColor(ConsoleColor.muted)
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(ConsoleColor.amber)
+                        .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             }
         }
-        .background(ConsoleColor.bg)
-    }
-
-    private func row(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(ConsoleColor.muted)
-                .frame(width: 120, alignment: .leading)
-            Spacer()
-            Text(value)
-                .font(.system(size: 14, weight: .semibold))
-                .multilineTextAlignment(.trailing)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
     }
 }
 
@@ -772,64 +542,13 @@ struct FleetBoard: View {
     @EnvironmentObject private var game: GameStore
 
     var body: some View {
-        VStack(spacing: 0) {
-            UnitList()
+        List {
+            Section("Units") { UnitList() }
             if let id = game.selectedUnitId {
                 UnitCard(unitId: id)
             }
         }
-        .background(ConsoleColor.bg.ignoresSafeArea())
+        .navigationTitle("Fleet")
     }
 }
 
-struct CommandTabBar: View {
-    @Binding var tab: Desk
-    var badge: Int
-
-    private let items: [(Desk, String, String)] = [
-        (.dispatch, "Dispatch", "wave.3.right"),
-        (.radio, "Radio", "antenna.radiowaves.left.and.right"),
-        (.search, "Search", "magnifyingglass"),
-        (.reports, "Reports", "doc.text"),
-        (.fleet, "Fleet", "cross.case.fill"),
-        (.tools, "Tools", "square.grid.2x2.fill")
-    ]
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(items, id: \.0) { item in
-                Button {
-                    tab = item.0
-                    Haptics.selection()
-                } label: {
-                    VStack(spacing: 2) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: item.2).font(.system(size: 16, weight: .semibold))
-                            if item.0 == .dispatch && badge > 0 {
-                                Text("\(min(badge, 9))")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(3)
-                                    .background(Circle().fill(ConsoleColor.danger))
-                                    .offset(x: 8, y: -6)
-                            }
-                        }
-                        Text(item.1).font(.system(size: 10, weight: .semibold))
-                    }
-                    .foregroundColor(tab == item.0 ? .black : ConsoleColor.muted)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(tab == item.0 ? ConsoleColor.amber : Color.clear)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(6)
-        .glassGroup()
-        .commandCard()
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
-    }
-}

@@ -6,9 +6,9 @@ struct PTTButton: View {
     var body: some View {
         Text(game.pttHeld ? "ON" : "PTT")
             .font(.system(size: 16, weight: .heavy, design: .rounded))
-            .foregroundColor(game.pttHeld ? .black : .white)
+            .foregroundColor(game.pttHeld ? .black : .primary)
             .frame(width: 72, height: 72)
-            .background(Circle().fill(game.pttHeld ? ConsoleColor.amber : Color.white.opacity(0.08)))
+            .background(Circle().fill(game.pttHeld ? ConsoleColor.amber : Color(.secondarySystemFill)))
             .overlay(Circle().stroke(ConsoleColor.amber, lineWidth: 2))
             .gesture(
                 DragGesture(minimumDistance: 0)
