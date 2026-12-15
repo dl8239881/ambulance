@@ -332,6 +332,7 @@ struct Incident: Identifiable, Hashable {
     var policeEta: Double = 0
     var sedationFailed: Bool = false
     var sedationBonus: Double = 0
+    var patientId: String = ""
 }
 
 struct CoronerEvent: Codable, Hashable, Identifiable {

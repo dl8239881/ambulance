@@ -33,6 +33,8 @@ struct RootView: View {
         .sheet(item: sheetBinding) { sheet in
             sheetView(sheet)
                 .environmentObject(game)
+                .glassGroup()
+                .commandCard()
                 .onAppear {
                     if sheet == .funding || sheet == .handover { game.pauseForOverlay(true) }
                 }

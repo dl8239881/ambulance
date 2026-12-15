@@ -396,13 +396,18 @@ final class GameStore: NSObject, ObservableObject {
         poke()
     }
 
+    var spendBypass = false
+    private var pausedByOverlay = false
     private var heldSpeed = 1
     func pauseForOverlay(_ on: Bool) {
         if on {
-            if state.speed > 0 { heldSpeed = state.speed }
+            guard !pausedByOverlay, state.speed > 0 else { return }
+            heldSpeed = state.speed
             state.speed = 0
-        } else if state.speed == 0 {
+            pausedByOverlay = true
+        } else if pausedByOverlay {
             state.speed = max(1, heldSpeed)
+            pausedByOverlay = false
         }
     }
 
@@ -1088,6 +1093,18 @@ final class GameStore: NSObject, ObservableObject {
     }
 
     private func finishHoldIfNeeded(_ index: Int) -> Bool {
+        if state.vehicles[index].status == .enroute,
+           state.vehicles[index].route == nil,
+           let incidentId = state.vehicles[index].incidentId,
+           let call = state.incidents.first(where: { $0.id == incidentId }),
+           call.staged {
+            if call.policeOnScene {
+                sendUnit(state.vehicles[index].id, to: call.coordinate, status: .enroute)
+            } else if state.vehicles[index].holdUntil > 0, state.simSeconds >= state.vehicles[index].holdUntil {
+                state.vehicles[index].holdUntil = state.simSeconds + 120
+            }
+            return true
+        }
         let status = state.vehicles[index].status
         let holding = status == .onscene || status == .athospital || status == .maintenance || status == .meal
         guard holding, state.vehicles[index].holdUntil > 0, state.simSeconds >= state.vehicles[index].holdUntil else { return false }
@@ -1383,11 +1400,14 @@ final class GameStore: NSObject, ObservableObject {
         guard status != .closed, status != .archived else { return }
         releaseBed(index)
         let deceased = state.incidents[index].deceased
-        if !deceased {
-            let watched = state.monitors.contains { $0.active && $0.patientName == state.incidents[index].patientName }
-            state.returns.append(ReturnRisk(id: uid("ret"), patientName: state.incidents[index].patientName, dueAt: state.simSeconds + 6 * 3600, monitored: watched))
-        }
         let attended = state.incidents[index].responseMinutes != nil || transported
+        let prank = state.incidents[index].prank == true
+        let followUp = state.incidents[index].poiId == "follow"
+        if !deceased && attended && !prank && !followUp {
+            let patientId = state.incidents[index].patientId.isEmpty ? state.incidents[index].id : state.incidents[index].patientId
+            let watched = state.monitors.contains { $0.active && $0.patientId == patientId }
+            state.returns.append(ReturnRisk(id: uid("ret"), patientName: state.incidents[index].patientName, patientId: patientId, dueAt: state.simSeconds + 8 * 3600, monitored: watched))
+        }
         let pay = deceased || !attended ? 0 : Catalog.revenue(priority: state.incidents[index].priority, transported: transported)
         state.incidents[index].revenue = pay
         state.incidents[index].transported = transported
@@ -1509,6 +1529,12 @@ final class GameStore: NSObject, ObservableObject {
         var unit = state.vehicles[index]
         staff(&unit)
         state.vehicles[index] = unit
+    }
+
+    func coverIdleUnits() {
+        for unit in state.vehicles where unit.status == .offduty && unit.incidentId == nil && unit.supportIncidentId == nil {
+            ensureCrew(for: unit.id)
+        }
     }
 
     func staff(_ unit: inout Vehicle) {

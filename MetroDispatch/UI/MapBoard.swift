@@ -92,7 +92,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         if focus == .all || focus == .stations {
         for station in game.state.stations {
             let key = "st-\(station.id)"
-            upsert(key: key, modelId: station.id, kind: "station", coordinate: cl(station.coordinate), glyph: "building.2.fill", tint: UIColor(white: 0.75, alpha: 1), map: map)
+            upsert(key: key, modelId: station.id, kind: "station", coordinate: cl(station.coordinate), glyph: "building.2.fill", tint: UIColor(ThemeStore.palette.accent), map: map)
             wanted.insert(key)
         }
         if let draft = game.draftStation {
@@ -101,7 +101,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         }
         for hospital in game.state.hospitals {
             let key = "h-\(hospital.id)"
-            upsert(key: key, modelId: hospital.id, kind: "hospital", coordinate: cl(hospital.coordinate), glyph: "cross.fill", tint: UIColor(red: 0.18, green: 0.78, blue: 0.44, alpha: 1), map: map)
+            upsert(key: key, modelId: hospital.id, kind: "hospital", coordinate: cl(hospital.coordinate), glyph: "cross.fill", tint: UIColor(ThemeStore.palette.accent), map: map)
             wanted.insert(key)
         }
         }
@@ -462,8 +462,7 @@ final class CirclePinView: MKAnnotationView {
 private func priorityColor(_ priority: Priority) -> UIColor {
     switch priority {
     case .p1: return UIColor(red: 0.96, green: 0.27, blue: 0.30, alpha: 1)
-    case .p2: return UIColor(red: 0.96, green: 0.66, blue: 0.16, alpha: 1)
-    case .p3: return UIColor(red: 0.96, green: 0.66, blue: 0.16, alpha: 1)
+    case .p2, .p3: return UIColor(ThemeStore.palette.accent)
     case .p4: return UIColor(red: 0.18, green: 0.78, blue: 0.44, alpha: 1)
     }
 }

@@ -36,6 +36,8 @@ struct BrandBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .glassGroup()
+        .commandCard()
     }
 }
 
@@ -1176,10 +1178,8 @@ struct CommandTabBar: View {
             }
         }
         .padding(6)
-        .background(
-            Capsule().fill(Color(red: 0.07, green: 0.07, blue: 0.08).opacity(0.96))
-        )
-        .overlay(Capsule().stroke(Color.white.opacity(0.08)))
+        .glassGroup()
+        .commandCard()
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
     }

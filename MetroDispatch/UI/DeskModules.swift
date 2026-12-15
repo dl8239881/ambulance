@@ -250,27 +250,38 @@ struct RosterScreen: View {
 
 struct MonitorScreen: View {
     @EnvironmentObject private var game: GameStore
-    @State private var name = ""
+    @State private var patientId = ""
     @State private var consent = false
     @State private var legal = false
     @State private var note = ""
 
     var body: some View {
+        let patients = Dictionary(grouping: game.state.incidents, by: { $0.patientId.isEmpty ? $0.id : $0.patientId })
+            .compactMap { $0.value.first }
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 Text("Post-discharge monitoring").font(.system(size: 28, weight: .bold))
-                TextField("Patient", text: $name).textFieldStyle(.roundedBorder)
+                Picker("Patient", selection: $patientId) {
+                    Text("Choose a patient").tag("")
+                    ForEach(patients) { call in
+                        Text("\(call.patientName) · \(call.number)").tag(call.patientId.isEmpty ? call.id : call.patientId)
+                    }
+                }
                 Toggle("Consent", isOn: $consent)
                 Toggle("Legal order", isOn: $legal)
                 Button("Start monitoring") {
-                    note = game.startMonitor(name: name.isEmpty ? "Patient" : name, consent: consent, legalOrder: legal) ?? "Monitoring started."
+                    guard !patientId.isEmpty, let call = patients.first(where: { ($0.patientId.isEmpty ? $0.id : $0.patientId) == patientId }) else {
+                        note = "Choose a patient from the board."
+                        return
+                    }
+                    note = game.startMonitor(patientId: patientId, name: call.patientName, consent: consent, legalOrder: legal) ?? "Monitoring started."
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(ConsoleColor.amber)
                 if !note.isEmpty { Text(note).foregroundColor(ConsoleColor.amber) }
                 ForEach(game.state.monitors) { item in
                     VStack(alignment: .leading) {
-                        Text("\(item.patientName) · \(item.active ? "Active" : "Ended")").font(.system(size: 16, weight: .semibold))
+                        Text("\(item.patientName) · \(item.patientId) · \(item.active ? "Active" : "Ended")").font(.system(size: 16, weight: .semibold))
                         Text(item.note).font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
                         if item.active {
                             Button("Withdraw consent") { game.withdrawMonitor(item.id) }
@@ -281,6 +292,7 @@ struct MonitorScreen: View {
                 }
             }
             .padding(16)
+            .glassGroup()
         }
         .background(ConsoleColor.bg.ignoresSafeArea())
         .navigationTitle("Monitoring")
@@ -344,12 +356,21 @@ struct BudgetScreen: View {
 
     private var profile: ServiceProfile {
         ServiceProfile(
-            crews: game.state.crew.filter { $0.hired && $0.onDuty }.count,
-            dispatchers: game.state.dispatchers.filter { $0.hired && $0.onDuty }.count,
-            nurses: game.state.nurses.filter { $0.hired && $0.onDuty }.count,
+            crews: game.state.crew.filter(\.hired).count,
+            dispatchers: game.state.dispatchers.filter(\.hired).count,
+            nurses: game.state.nurses.filter(\.hired).count,
             ambulances: game.state.vehicles.count,
             stations: max(1, game.state.stations.count)
         )
+    }
+
+    private var plannedFortnight: Double {
+        EconomyRules.payroll(
+            profile,
+            coroners: game.state.coronerStaff.filter(\.hired).count,
+            manager: game.state.manager?.hired == true,
+            overtimeCrews: game.state.crew.filter { $0.hired && $0.overtime }.count
+        ) + EconomyRules.runningCosts(profile, rent: game.state.fortnightRent)
     }
 
     var body: some View {
@@ -359,7 +380,7 @@ struct BudgetScreen: View {
                 Text("Balance \(GameClock.money(game.state.money))")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(ConsoleColor.ok)
-                Text("Fortnight grant \(GameClock.money(EconomyRules.fortnightGrant)). Running costs about \(GameClock.money(EconomyRules.fortnightRecurring(profile, rent: game.state.fortnightRent))).")
+                Text("Fortnight grant \(GameClock.money(EconomyRules.fortnightGrant)). Salaries and running costs about \(GameClock.money(plannedFortnight)).")
                     .font(.system(size: 13))
                     .foregroundColor(ConsoleColor.muted)
                 vehicleShop

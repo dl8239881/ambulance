@@ -82,14 +82,12 @@ enum ConsoleColor {
     }
 }
 
-private struct CommandGlass: ViewModifier {
+private struct SurfaceGlass: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         #if compiler(>=6.2)
         if #available(iOS 26, *) {
-            GlassEffectContainer {
-                content.glassEffect(.regular.tint(ThemeStore.palette.glass.opacity(0.45)), in: shape)
-            }
+            content.glassEffect(.regular.tint(ThemeStore.palette.glass.opacity(0.4)), in: shape)
         } else {
             content.background(.ultraThinMaterial, in: shape)
         }
@@ -99,13 +97,31 @@ private struct CommandGlass: ViewModifier {
     }
 }
 
+private struct GlassGroup: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            GlassEffectContainer { content }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 extension View {
     func commandCard() -> some View {
-        background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        modifier(SurfaceGlass())
     }
 
     func keyGlass() -> some View {
-        modifier(CommandGlass())
+        modifier(SurfaceGlass())
+    }
+
+    func glassGroup() -> some View {
+        modifier(GlassGroup())
     }
 
     func goldRule() -> some View {

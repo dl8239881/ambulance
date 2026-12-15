@@ -203,7 +203,7 @@ extension Incident: Codable {
         case emergency, prank, outcome, waitMinutes, supportUnitIds, patientCount, complaint
         case deceased, deathSuspected, lifeExtinctAt, reportableDeath, coronerCaseId
         case suicidal, violent, policeRequested, policeOnScene, sedationAuthorised, staged, countedBed
-        case policeRequestedAt, policeEta, sedationFailed, sedationBonus
+        case policeRequestedAt, policeEta, sedationFailed, sedationBonus, patientId
     }
 
     init(from decoder: Decoder) throws {
@@ -257,6 +257,7 @@ extension Incident: Codable {
         policeEta = c.take(.policeEta, 0)
         sedationFailed = c.take(.sedationFailed, false)
         sedationBonus = c.take(.sedationBonus, 0)
+        patientId = c.take(.patientId, "")
     }
 
     func encode(to encoder: Encoder) throws {
@@ -310,6 +311,7 @@ extension Incident: Codable {
         try c.encode(policeEta, forKey: .policeEta)
         try c.encode(sedationFailed, forKey: .sedationFailed)
         try c.encode(sedationBonus, forKey: .sedationBonus)
+        try c.encode(patientId, forKey: .patientId)
     }
 }
 
