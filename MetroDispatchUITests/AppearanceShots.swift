@@ -2,15 +2,15 @@ import XCTest
 
 final class AppearanceShots: XCTestCase {
     func testTabsAndSheets() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-preview"]
         let dir = "/tmp/pscore-shots"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
 
         for mode in [XCUIDevice.Appearance.light, XCUIDevice.Appearance.dark] {
             XCUIDevice.shared.appearance = mode
-            app.launch()
             let suffix = mode == .dark ? "dark" : "light"
+            let app = XCUIApplication()
+            app.launchArguments = ["-ui-preview", "-ui-appearance", suffix]
+            app.launch()
             sleep(2)
             save(app, "dispatch-\(suffix)", dir)
             for tab in ["Radio", "Search", "Reports", "Tools"] {
@@ -23,25 +23,18 @@ final class AppearanceShots: XCTestCase {
             open(app, "Roster", shot: "roster-\(suffix)", dir: dir)
             open(app, "Fleet & buildings", shot: "fleet-buildings-\(suffix)", dir: dir)
             open(app, "Coroner", shot: "coroner-\(suffix)", dir: dir)
-            if mode == .light {
-                app.tabBars.buttons["Dispatch"].tap()
-                let row = app.staticTexts["Chest pain"]
-                if row.waitForExistence(timeout: 3) { row.tap() }
-                save(app, "incident-detail-light", dir)
-                if app.buttons["New incident"].waitForExistence(timeout: 2) {
-                    app.buttons["New incident"].tap()
-                    save(app, "new-incident-light", dir)
-                }
-            } else {
-                app.tabBars.buttons["Dispatch"].tap()
-                let row = app.staticTexts["Chest pain"]
-                if row.waitForExistence(timeout: 3) { row.tap() }
-                save(app, "incident-detail-dark", dir)
-                if app.buttons["New incident"].waitForExistence(timeout: 2) {
-                    app.buttons["New incident"].tap()
-                    save(app, "new-incident-dark", dir)
-                }
+            app.tabBars.buttons["Dispatch"].tap()
+            let row = app.staticTexts["Chest pain"]
+            if row.waitForExistence(timeout: 4) {
+                row.tap()
+                _ = app.buttons["Done"].waitForExistence(timeout: 3)
+                save(app, "incident-detail-\(suffix)", dir)
+                if app.buttons["Done"].exists { app.buttons["Done"].tap() }
             }
+            let create = app.buttons["New incident"]
+            if create.waitForExistence(timeout: 3) { create.tap() }
+            _ = app.staticTexts["Call type"].waitForExistence(timeout: 3)
+            save(app, "new-incident-\(suffix)", dir)
             app.terminate()
         }
     }

@@ -10,7 +10,6 @@ struct MapBoard: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView(frame: .zero)
         map.delegate = context.coordinator
-        map.overrideUserInterfaceStyle = .dark
         map.mapType = .mutedStandard
         map.showsUserLocation = false
         map.showsCompass = false
