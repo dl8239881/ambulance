@@ -110,7 +110,7 @@ enum FundingCycle {
     /// Two in-game days. At 8× that is about six real hours, so the grant does not arrive every half hour.
     static let watch: Double = 2 * 24 * 3600
     static let firstWatch: Double = 2 * 24 * 3600
-    static let baseGrant = 500_000.0
+    static let baseGrant = 1_500_000.0
 
     static func settle(_ input: FundingInput) -> FundingResult {
         var lines = [FundingLine(label: "Base WA Health grant", amount: baseGrant)]
@@ -195,7 +195,7 @@ enum StaffingRules {
 }
 
 enum BudgetRules {
-    static let startCash = 500_000.0
+    static let startCash = 1_500_000.0
     static let ambulance = 72_000.0
     static let console = 45_000.0
     static let equipment = 35_000.0

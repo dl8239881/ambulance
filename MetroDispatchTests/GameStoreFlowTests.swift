@@ -6,7 +6,7 @@ final class GameStoreFlowTests: XCTestCase {
     private func desk() -> GameStore {
         let game = GameStore(testing: true)
         game.state.started = true
-        game.state.money = 500_000
+        game.state.money = EconomyRules.openingBalance
         game.state.simSeconds = 8 * 3600
         game.state.stations = [Station(id: "st", name: "Geraldton", coordinate: Coordinate(latitude: -28.7786, longitude: 114.6146))]
         game.state.hospitals = [Hospital(id: "gh", name: "Geraldton Hospital", coordinate: Coordinate(latitude: -28.77, longitude: 114.62))]
@@ -24,7 +24,7 @@ final class GameStoreFlowTests: XCTestCase {
         let unitId = game.state.vehicles[0].id
         let crew = game.state.crew.filter { $0.unitId == unitId && $0.hired }
         XCTAssertEqual(crew.count, 2)
-        XCTAssertLessThan(game.state.money, 500_000)
+        XCTAssertLessThan(game.state.money, EconomyRules.openingBalance)
     }
 
     func testShiftEndClearsOvertimeAndBringsRelief() {

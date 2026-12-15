@@ -16,17 +16,19 @@ final class ClinicalGateTests: XCTestCase {
 }
 
 final class EconomyBalanceTests: XCTestCase {
-    func testFortnightGrantIsFiveHundredThousand() {
-        XCTAssertEqual(EconomyRules.fortnightGrant, 500_000)
-        XCTAssertEqual(FundingCycle.baseGrant, 500_000)
+    func testFortnightGrantIsOneAndAHalfMillion() {
+        XCTAssertEqual(EconomyRules.fortnightGrant, 1_500_000)
+        XCTAssertEqual(EconomyRules.openingBalance, 1_500_000)
+        XCTAssertEqual(FundingCycle.baseGrant, 1_500_000)
+        XCTAssertEqual(BudgetRules.startCash, 1_500_000)
     }
 
     func testMidSizeServiceStaysInCredit() {
         let cost = EconomyRules.fortnightRecurring(EconomyRules.midSize)
         let share = cost / EconomyRules.fortnightGrant
-        XCTAssertGreaterThan(EconomyRules.netFortnight(EconomyRules.midSize), 0)
-        XCTAssertGreaterThanOrEqual(share, 0.30)
-        XCTAssertLessThanOrEqual(share, 0.45)
+        XCTAssertGreaterThan(EconomyRules.netFortnight(EconomyRules.midSize), 1_000_000)
+        XCTAssertGreaterThan(share, 0)
+        XCTAssertLessThan(share, 0.20)
     }
 
     func testStandardAmbulanceIsAtMostAQuarterOfTheGrant() {
@@ -68,7 +70,7 @@ final class EconomyBalanceTests: XCTestCase {
         XCTAssertTrue(EconomyRules.affordable(cash: 0, upfront: 72_000, finance: true, financedOutstanding: 0))
         XCTAssertFalse(EconomyRules.affordable(cash: 0, upfront: 72_000, finance: true, financedOutstanding: EconomyRules.financeCap))
         XCTAssertFalse(EconomyRules.affordable(cash: 1_000, upfront: 72_000, finance: false))
-        XCTAssertEqual(EconomyRules.financeCap, 1_000_000)
+        XCTAssertEqual(EconomyRules.financeCap, 3_000_000)
     }
 
     func testHarshKPIsStayModest() {
@@ -85,7 +87,7 @@ final class EconomyBalanceTests: XCTestCase {
             coronerGood: 0,
             coronerMissed: 4
         ))
-        XCTAssertGreaterThan(harsh.total, 450_000)
+        XCTAssertGreaterThan(harsh.total, 1_400_000)
         let penalty = harsh.lines.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount }
         XCTAssertGreaterThanOrEqual(penalty, -40_000)
     }

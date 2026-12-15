@@ -325,7 +325,7 @@ extension GameState: Codable {
         case coronerCases, coronerStaff, coronerApplicants, periodCoronerGood, periodCoronerMiss
         case nurses, nurseApplicants, secondments, lastShiftHour, handoverDue, handoverChecked, fortnightRent, loans
         case monitors, manager, managerMode, approvals, managerFeed, spendThisFortnight
-        case guardSpendLimit, guardAskHire, guardAskPurchase, guardHeadcount, playerControl, themeIndex, returns
+        case guardSpendLimit, guardAskHire, guardAskPurchase, guardHeadcount, playerControl, themeIndex, returns, field
     }
 
     init(from decoder: Decoder) throws {
@@ -394,6 +394,7 @@ extension GameState: Codable {
         playerControl = c.take(.playerControl, true)
         themeIndex = c.take(.themeIndex, 0)
         returns = c.take(.returns, [])
+        field = c.take(.field, FieldState())
     }
 
     func encode(to encoder: Encoder) throws {
@@ -462,5 +463,6 @@ extension GameState: Codable {
         try c.encode(playerControl, forKey: .playerControl)
         try c.encode(themeIndex, forKey: .themeIndex)
         try c.encode(returns, forKey: .returns)
+        try c.encode(field, forKey: .field)
     }
 }

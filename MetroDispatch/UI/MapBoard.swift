@@ -17,7 +17,7 @@ struct MapBoard: UIViewRepresentable {
         map.isRotateEnabled = false
         map.isPitchEnabled = false
         map.pointOfInterestFilter = .includingAll
-        map.layoutMargins = UIEdgeInsets(top: 36, left: 8, bottom: 36, right: 8)
+        map.layoutMargins = UIEdgeInsets(top: 72, left: 12, bottom: 200, right: 12)
         map.onLayout = { [weak coordinator = context.coordinator] in
             coordinator?.applyCameraIfNeeded()
         }

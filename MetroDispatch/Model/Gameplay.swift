@@ -872,6 +872,7 @@ extension GameStore {
             if hospital.occupied >= hospital.beds { hold += 300 }
             else if hospital.beds - hospital.occupied < 3 { hold += 80 }
         }
+        hold += FieldRules.offloadExtra(weather: state.field.weather)
         return hold
     }
 

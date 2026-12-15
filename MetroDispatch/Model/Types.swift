@@ -540,6 +540,7 @@ struct GameState: Hashable {
     var playerControl: Bool = true
     var themeIndex: Int = 0
     var returns: [ReturnRisk] = []
+    var field: FieldState = FieldState()
 
     static func fresh() -> GameState {
         let start = 7.0 * 3600

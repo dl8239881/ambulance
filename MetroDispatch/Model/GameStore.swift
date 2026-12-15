@@ -109,7 +109,7 @@ final class GameStore: NSObject, ObservableObject {
         cameraFit = []
         cameraToken += 1
         state.started = true
-        state.money = 500_000
+        state.money = EconomyRules.openingBalance
         state.simSeconds = 8 * 3600
         state.stations = [Station(id: "st", name: "Geraldton", coordinate: place)]
         state.hospitals = [Hospital(id: "gh", name: "Geraldton Hospital", coordinate: Coordinate(latitude: -28.77, longitude: 114.62))]
@@ -155,6 +155,7 @@ final class GameStore: NSObject, ObservableObject {
         state.simSeconds += simDelta
         stepVehicles(realDt: dt)
         stepCrew(simDelta)
+        stepField()
         stepSpawn()
         deskAccum += simDelta
         if deskAccum >= 20 {
@@ -1097,7 +1098,14 @@ final class GameStore: NSObject, ObservableObject {
             let tired = tiredness > 80 ? 0.82 : (tiredness > 60 ? 0.9 : 1)
             let worn = state.vehicles[index].condition < 25 ? 0.85 : 1
             let pace = max(0.7, state.vehicles[index].topKmh / 140)
-            let mps = min(state.vehicles[index].topKmh / 3.6, average * boost * tired * worn * pace)
+            let hour = Int(state.simSeconds / 3600) % 24
+            let conditions = FieldRules.travelFactor(
+                weather: state.field.weather,
+                hour: hour,
+                roadworks: state.field.roadUntil > state.simSeconds,
+                standby: state.field.standby
+            )
+            let mps = min(state.vehicles[index].topKmh / 3.6, average * boost * tired * worn * pace) * conditions
             if state.vehicles[index].fuel <= 0 {
                 let incidentId = state.vehicles[index].incidentId
                 state.vehicles[index].status = .outfuel
@@ -1298,8 +1306,10 @@ final class GameStore: NSObject, ObservableObject {
             guard state.crew[index].hired, state.crew[index].onDuty else { continue }
             let unit = state.vehicles.first { $0.id == state.crew[index].unitId }
             let hard = (unit?.code == 1 && (unit?.status.committed ?? false)) ? 1.35 : 1
+            let hour = Int(state.simSeconds / 3600) % 24
+            let conditions = FieldRules.fatigueMultiplier(weather: state.field.weather, hour: hour)
             if simDelta > 0 {
-                state.crew[index].fatigue = min(100, state.crew[index].fatigue + 0.03 * hard * min(1, simDelta / 20))
+                state.crew[index].fatigue = min(100, state.crew[index].fatigue + 0.03 * hard * conditions * min(1, simDelta / 20))
             }
             guard state.simSeconds >= state.crew[index].shiftEndsAt else { continue }
             if let unit, unit.status.committed {

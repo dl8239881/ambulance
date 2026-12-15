@@ -170,8 +170,8 @@ struct ServiceProfile: Equatable {
 }
 
 enum EconomyRules {
-    static let fortnightGrant = 500_000.0
-    static let openingBalance = 500_000.0
+    static let fortnightGrant = 1_500_000.0
+    static let openingBalance = 1_500_000.0
 
     static let midSize = ServiceProfile(crews: 4, dispatchers: 1, nurses: 0, ambulances: 2, stations: 1)
 

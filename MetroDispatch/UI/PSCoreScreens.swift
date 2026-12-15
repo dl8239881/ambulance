@@ -2,77 +2,128 @@ import SwiftUI
 
 struct DispatchHome: View {
     @EnvironmentObject private var game: GameStore
+    @State private var expanded = false
 
     var body: some View {
         let open = game.state.incidents.filter { $0.status.isOpen }
         NavigationStack {
-            List {
-                Section {
-                    MapBoard()
-                        .frame(height: 280)
-                        .listRowInsets(EdgeInsets())
-                        .overlay(alignment: .topLeading) {
-                            Picker("Map", selection: Binding(get: { game.mapFocus }, set: { game.mapFocus = $0; game.poke() })) {
-                                ForEach(MapFocus.allCases) { focus in
-                                    Text(focus.label).tag(focus)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .padding(8)
-                        }
-                        .overlay(alignment: .bottomTrailing) {
-                            VStack(spacing: 8) {
-                                Button { game.zoom(by: 0.55) } label: { Image(systemName: "plus.magnifyingglass") }
-                                Button { game.zoom(by: 1.7) } label: { Image(systemName: "minus.magnifyingglass") }
-                                Button {
-                                    game.zoom(by: 1)
-                                    game.cameraCenter = game.state.place?.coordinate ?? Geraldton.coordinate
-                                    game.cameraToken += 1
-                                    game.poke()
-                                } label: { Image(systemName: "location.fill") }
-                            }
-                            .buttonStyle(.bordered)
-                            .padding(12)
-                        }
-                }
-                if !game.state.queue.isEmpty {
-                    Section("Waiting calls") {
-                        ForEach(Array(game.state.queue.reversed())) { call in
-                            Button("Answer \(call.type)") {
-                                game.answerCall(id: call.id, type: call.type, priority: call.priority, emergency: ClinicalRules.needsPolice(type: call.type), address: call.address)
+            ZStack(alignment: .bottom) {
+                MapBoard()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(edges: .bottom)
+                VStack(spacing: 8) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(game.state.field.weather)
+                                .font(.subheadline.weight(.semibold))
+                            Text(GameClock.text(game.state.simSeconds))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if game.state.field.roadUntil > game.state.simSeconds {
+                                Text(game.state.field.roadNote)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
                             }
                         }
+                        .padding(10)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        Spacer(minLength: 8)
+                        VStack(spacing: 8) {
+                            Button { game.zoom(by: 0.55) } label: { Image(systemName: "plus.magnifyingglass") }
+                            Button { game.zoom(by: 1.7) } label: { Image(systemName: "minus.magnifyingglass") }
+                            Button {
+                                game.zoom(by: 1)
+                                game.cameraCenter = game.state.place?.coordinate ?? Geraldton.coordinate
+                                game.cameraMeters = 9000
+                                game.cameraToken += 1
+                                game.poke()
+                            } label: { Image(systemName: "location.fill") }
+                        }
+                        .buttonStyle(.bordered)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    Spacer()
                 }
-                Section {
-                    ForEach(open) { call in
-                        Button {
-                            game.selectCall(call.id)
-                            game.detailOpen = true
-                        } label: {
-                            IncidentRow(call: call, assigned: game.state.vehicles.filter { $0.incidentId == call.id }.count)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                } header: {
-                    Text("Incidents")
-                } footer: {
-                    Text("MOTOSOL · St John WA · AES-256")
-                }
+                callPanel(open: open)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Dispatch")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Picker("Map", selection: Binding(get: { game.mapFocus }, set: { game.mapFocus = $0; game.poke() })) {
+                        ForEach(MapFocus.allCases) { focus in
+                            Text(focus.label).tag(focus)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 280)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("New incident", systemImage: "plus") { game.createOpen = true }
                 }
             }
         }
     }
+
+    private func callPanel(open: [Incident]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack {
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.45))
+                        .frame(width: 36, height: 5)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.top, 6)
+                .accessibilityLabel(expanded ? "Collapse calls" : "Expand calls")
+            }
+            .buttonStyle(.plain)
+            HStack {
+                Text(expanded ? "Calls" : "\(open.count) open")
+                    .font(.headline)
+                Spacer()
+                Text("MOTOSOL · St John WA · AES-256")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if !game.state.queue.isEmpty {
+                ForEach(Array(game.state.queue.reversed().prefix(expanded ? 8 : 2))) { call in
+                    Button("Answer \(call.type)") {
+                        game.answerCall(id: call.id, type: call.type, priority: call.priority, emergency: ClinicalRules.needsPolice(type: call.type), address: call.address)
+                    }
+                }
+            }
+            ForEach(expanded ? open : Array(open.prefix(2))) { call in
+                Button {
+                    game.selectCall(call.id)
+                    game.detailOpen = true
+                } label: {
+                    IncidentRow(call: call, assigned: game.state.vehicles.filter { $0.incidentId == call.id }.count, clock: game.state.simSeconds)
+                }
+                .buttonStyle(.plain)
+            }
+            if open.isEmpty && game.state.queue.isEmpty {
+                Text("The board is clear.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
 }
 struct IncidentRow: View {
     var call: Incident
     var assigned: Int
+    var clock: Double = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -88,6 +139,11 @@ struct IncidentRow: View {
             Text("\(max(assigned, call.unitId == nil ? 0 : 1)) assigned · \(GameClock.meridian(call.openedAt))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if clock > call.openedAt {
+                Text("\(Int((clock - call.openedAt) / 60)) min · target \(Int(call.priority.targetMinutes)) min")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -238,7 +294,7 @@ struct ReportsScreen: View {
 }
 
 enum ToolRoute: Hashable {
-    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet
+    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet, watch
 }
 
 struct ToolsScreen: View {
@@ -264,6 +320,7 @@ struct ToolsScreen: View {
                     NavigationLink("Coroner", value: ToolRoute.coroner)
                     NavigationLink("Crew", value: ToolRoute.crew)
                     NavigationLink("Protocols", value: ToolRoute.protocols)
+                    NavigationLink("Watch", value: ToolRoute.watch)
                     NavigationLink("Settings", value: ToolRoute.settings)
                 }
                 Section("Board") {
@@ -290,6 +347,7 @@ struct ToolsScreen: View {
                 case .monitor: MonitorScreen()
                 case .crew: CrewPanel()
                 case .fleet: FleetBoard()
+                case .watch: WatchScreen()
                 }
             }
         }
@@ -455,6 +513,7 @@ struct IncidentDetailSheet: View {
             if let call = game.state.incidents.first(where: { $0.id == callId }) {
                 let assigned = game.state.vehicles.filter { $0.incidentId == call.id }
                 let available = game.state.vehicles.filter { $0.status == .available && $0.id != call.unitId }
+                let waited = max(0, game.state.simSeconds - call.openedAt)
                 Form {
                     Section(call.number) {
                         LabeledContent("Call type", value: call.type)
@@ -468,6 +527,19 @@ struct IncidentDetailSheet: View {
                         LabeledContent("Address", value: call.address)
                         LabeledContent("Time", value: GameClock.meridian(call.openedAt))
                         LabeledContent("Status", value: call.status.label)
+                        LabeledContent("Conditions", value: game.state.field.weather)
+                        if let hospital = game.state.hospitals.first(where: { $0.id == call.hospitalId }) ?? game.state.hospitals.first {
+                            LabeledContent("Beds", value: "\(hospital.occupied) of \(hospital.beds)\(hospital.diversion ? " · diversion" : "")")
+                        }
+                        LabeledContent("Elapsed", value: "\(Int(waited / 60)) min · target \(Int(call.priority.targetMinutes))")
+                    }
+                    if FieldRules.dfesEligible(call.type) {
+                        Section("DFES") {
+                            Button(game.state.field.dfesCalls.contains(call.id) ? "DFES requested" : "Request DFES") {
+                                game.requestDFES(call.id)
+                            }
+                            .disabled(game.state.field.dfesCalls.contains(call.id))
+                        }
                     }
                     if call.status == .pending {
                         Section("Assign") {

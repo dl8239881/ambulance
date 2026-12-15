@@ -33,6 +33,7 @@ final class RadioAudio {
     private var ready = false
     private var holding = false
     private var lastChirp = Date.distantPast
+    private var clipPlayer: AVAudioPlayer?
 
     private init() {
         format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)
@@ -124,8 +125,9 @@ final class RadioAudio {
         }
     }
 
-    /// Alternating original tones. Not a copied emergency-vehicle or radio-system alert.
+    /// Plays the bundled panic recording. Falls back to generated tones only if the file is missing.
     func panic() {
+        if playClip(named: "panic-tone") { return }
         guard ensureRunning(), let format else { return }
         if engine.isRunning {
             player.stop()
@@ -144,6 +146,7 @@ final class RadioAudio {
     }
 
     func alert(priority: Priority) {
+        if playClip(named: "user-sound") { return }
         prepare()
         let tones: [(Double, Double, Double, Double)]
         switch priority {
@@ -156,6 +159,20 @@ final class RadioAudio {
         }
         guard ensureRunning(), let format, let buffer = Self.buffer(format: format, tones: tones) else { return }
         player.scheduleBuffer(buffer, completionHandler: nil)
+    }
+
+    @discardableResult
+    private func playClip(named name: String) -> Bool {
+        AudioMix.configure()
+        guard let url = Bundle.main.url(forResource: name, withExtension: "mp3") else { return false }
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.prepareToPlay()
+            clipPlayer = player
+            return player.play()
+        } catch {
+            return false
+        }
     }
 
     private static func buffer(format: AVAudioFormat, tones: [(Double, Double, Double, Double)], noise: [(Double, Double, Double)] = []) -> AVAudioPCMBuffer? {
