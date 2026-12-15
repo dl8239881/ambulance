@@ -12,6 +12,13 @@ struct DispatchHome: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(edges: .bottom)
                 VStack(spacing: 8) {
+                    Picker("Map", selection: Binding(get: { game.mapFocus }, set: { game.mapFocus = $0; game.poke() })) {
+                        ForEach(MapFocus.allCases) { focus in
+                            Text(focus.label).tag(focus)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 12)
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(game.state.field.weather)
@@ -53,15 +60,6 @@ struct DispatchHome: View {
             .navigationTitle("Dispatch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Picker("Map", selection: Binding(get: { game.mapFocus }, set: { game.mapFocus = $0; game.poke() })) {
-                        ForEach(MapFocus.allCases) { focus in
-                            Text(focus.label).tag(focus)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 280)
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("New incident", systemImage: "plus") { game.createOpen = true }
                 }
