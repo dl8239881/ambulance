@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ThemePalette {
     var name: String
@@ -51,6 +52,16 @@ enum ConsoleColor {
     static var amber: Color { ThemeStore.palette.accent }
     static var accent: Color { ThemeStore.palette.accent }
     static var gold: Color { ThemeStore.palette.accent }
+    /// Accent darkened in light mode so it stays readable as text on white rows.
+    static var readableAccent: Color {
+        Color(uiColor: UIColor { traits in
+            let base = UIColor(ThemeStore.palette.accent)
+            guard traits.userInterfaceStyle == .light else { return base }
+            var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+            guard base.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return base }
+            return UIColor(hue: hue, saturation: min(1, max(saturation, 0.75)), brightness: min(brightness, 0.46), alpha: alpha)
+        })
+    }
     static var gloss: Color { Color.primary.opacity(0.8) }
     static var teal: Color { Color(.systemGreen) }
     static var muted: Color { Color.secondary }
@@ -154,7 +165,7 @@ struct PSWordmark: View {
                         .tracking(1.4)
                     Text("EMS")
                         .font(.system(size: max(10, mark * 0.28), weight: .semibold, design: .rounded))
-                        .foregroundColor(ConsoleColor.accent)
+                        .foregroundColor(ConsoleColor.readableAccent)
                         .tracking(3)
                 }
             }

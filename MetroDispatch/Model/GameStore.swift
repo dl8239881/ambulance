@@ -83,10 +83,19 @@ final class GameStore: NSObject, ObservableObject {
     }
 
     func openRegion() {
+        if cameraCenter == nil {
+            cameraCenter = state.place?.coordinate ?? Geraldton.coordinate
+            cameraMeters = 9000
+            cameraFit = []
+            cameraToken += 1
+            poke()
+        }
         if CommandLine.arguments.contains("-ui-preview"), state.started { return }
-        cameraCenter = Geraldton.coordinate
+        cameraCenter = state.place?.coordinate ?? Geraldton.coordinate
         cameraMeters = 9000
+        cameraFit = []
         cameraToken += 1
+        poke()
         if bootResume != nil, load() { return }
         guard !state.started else { return }
         quick("Geraldton, Western Australia")
@@ -95,6 +104,10 @@ final class GameStore: NSObject, ObservableObject {
     private func seedPreview() {
         let place = Coordinate(latitude: -28.7786, longitude: 114.6146)
         state.place = Place(name: "Geraldton", label: "Geraldton, Western Australia", coordinate: place)
+        cameraCenter = place
+        cameraMeters = 9000
+        cameraFit = []
+        cameraToken += 1
         state.started = true
         state.money = 500_000
         state.simSeconds = 8 * 3600

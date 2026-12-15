@@ -14,7 +14,7 @@ enum EMSCopy {
     static func priorityTint(_ priority: Priority, emergency: Bool) -> Color {
         if emergency || priority == .p1 { return ConsoleColor.danger }
         if priority == .p4 { return ConsoleColor.ok }
-        return ConsoleColor.amber
+        return ConsoleColor.readableAccent
     }
 
     static func category(_ type: String) -> String {

@@ -8,7 +8,7 @@ struct MapBoard: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView(frame: .zero)
+        let map = BoardMapView(frame: .zero)
         map.delegate = context.coordinator
         map.mapType = .mutedStandard
         map.showsUserLocation = false
@@ -17,7 +17,10 @@ struct MapBoard: UIViewRepresentable {
         map.isRotateEnabled = false
         map.isPitchEnabled = false
         map.pointOfInterestFilter = .includingAll
-        map.layoutMargins = UIEdgeInsets(top: 16, left: 10, bottom: 220, right: 10)
+        map.layoutMargins = UIEdgeInsets(top: 36, left: 8, bottom: 36, right: 8)
+        map.onLayout = { [weak coordinator = context.coordinator] in
+            coordinator?.applyCameraIfNeeded()
+        }
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
@@ -70,6 +73,7 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
     weak var map: MKMapView?
     private var pins: [String: BoardPin] = [:]
     private var cameraToken = -1
+    private var applyingCamera = false
     private var lastRouteDraw = Date.distantPast
 
     override init() {
@@ -139,10 +143,22 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
             pins.removeValue(forKey: key)
         }
         drawRoutes(game: game, map: map)
-        if game.cameraToken != cameraToken {
-            cameraToken = game.cameraToken
-            show(game: game, map: map)
-        }
+        applyCameraIfNeeded()
+    }
+
+    /// `setRegion` before the map has a real size sticks on the default world view.
+    /// The token is recorded only after a successful fit, and layout retries until then.
+    func applyCameraIfNeeded() {
+        guard !applyingCamera, let map else { return }
+        let game = GameStore.shared
+        guard map.bounds.width > 40, map.bounds.height > 40 else { return }
+        let world = map.region.span.latitudeDelta > 20 || map.region.span.longitudeDelta > 20
+        guard game.cameraToken != cameraToken || world else { return }
+        let first = cameraToken < 0 || world
+        cameraToken = game.cameraToken
+        applyingCamera = true
+        show(game: game, map: map, animated: !first)
+        applyingCamera = false
     }
 
     @objc private func onMotion() {
@@ -258,12 +274,15 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
         }
     }
 
-    private func show(game: GameStore, map: MKMapView) {
+    private func show(game: GameStore, map: MKMapView, animated: Bool) {
         if game.cameraFit.count >= 2 {
-            map.setVisibleMapRect(rect(for: game.cameraFit), edgePadding: UIEdgeInsets(top: 72, left: 28, bottom: 120, right: 28), animated: true)
+            map.setVisibleMapRect(rect(for: game.cameraFit), edgePadding: UIEdgeInsets(top: 36, left: 16, bottom: 36, right: 16), animated: animated)
         } else if let center = game.cameraCenter {
             let region = MKCoordinateRegion(center: cl(center), latitudinalMeters: game.cameraMeters, longitudinalMeters: game.cameraMeters)
-            map.setRegion(region, animated: true)
+            map.setRegion(region, animated: animated)
+        } else {
+            let region = MKCoordinateRegion(center: cl(Geraldton.coordinate), latitudinalMeters: 9000, longitudinalMeters: 9000)
+            map.setRegion(region, animated: false)
         }
     }
 
@@ -279,6 +298,15 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
 
     private func cl(_ coordinate: Coordinate) -> CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude)
+    }
+}
+
+final class BoardMapView: MKMapView {
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
     }
 }
 

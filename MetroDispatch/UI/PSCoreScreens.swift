@@ -52,6 +52,7 @@ struct DispatchHome: View {
                         } label: {
                             IncidentRow(call: call, assigned: game.state.vehicles.filter { $0.incidentId == call.id }.count)
                         }
+                        .buttonStyle(.plain)
                     }
                 } header: {
                     Text("Incidents")
@@ -82,7 +83,7 @@ struct IncidentRow: View {
                     .font(.caption)
                     .foregroundStyle(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true))
             }
-            Text(call.type).font(.headline)
+            Text(call.type).font(.headline).foregroundStyle(.primary)
             Text(call.address).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             Text("\(max(assigned, call.unitId == nil ? 0 : 1)) assigned · \(GameClock.meridian(call.openedAt))")
                 .font(.caption)

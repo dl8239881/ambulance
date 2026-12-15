@@ -27,7 +27,6 @@ struct RootView: View {
                 LegacyTabBar(tab: $tab, pending: pending)
             }
         }
-        .tint(ThemeStore.palette.accent)
         .onAppear { ThemeStore.index = game.themeIndex }
         .onChange(of: game.themeIndex) { value in
             ThemeStore.index = value
@@ -37,6 +36,7 @@ struct RootView: View {
                 sheetView(sheet)
             }
             .environmentObject(game)
+            .tint(ConsoleColor.readableAccent)
             .presentationDragIndicator(.visible)
             .presentationDetents(sheet == .detail || sheet == .create ? [.medium, .large] : [.large])
             .onAppear {
@@ -47,6 +47,7 @@ struct RootView: View {
                 game.pauseForOverlay(false)
             }
         }
+        .tint(ConsoleColor.readableAccent)
     }
 
     private var sheetBinding: Binding<DeskSheet?> {
