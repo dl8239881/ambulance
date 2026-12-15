@@ -333,6 +333,8 @@ struct Incident: Identifiable, Hashable {
     var sedationFailed: Bool = false
     var sedationBonus: Double = 0
     var patientId: String = ""
+    var careGiven: [String] = []
+    var careBonus: Double = 0
 }
 
 struct CoronerEvent: Codable, Hashable, Identifiable {
@@ -541,6 +543,12 @@ struct GameState: Hashable {
     var themeIndex: Int = 0
     var returns: [ReturnRisk] = []
     var field: FieldState = FieldState()
+    var cupboard: [String: Int] = [:]
+    var serviceDone: [String] = []
+    var careGear: Double = 0
+    var travelAid: Double = 0
+    var fatigueCut: Double = 0
+    var serviceNote: String = ""
 
     static func fresh() -> GameState {
         let start = 7.0 * 3600

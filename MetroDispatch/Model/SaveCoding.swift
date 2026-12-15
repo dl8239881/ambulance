@@ -203,7 +203,7 @@ extension Incident: Codable {
         case emergency, prank, outcome, waitMinutes, supportUnitIds, patientCount, complaint
         case deceased, deathSuspected, lifeExtinctAt, reportableDeath, coronerCaseId
         case suicidal, violent, policeRequested, policeOnScene, sedationAuthorised, staged, countedBed
-        case policeRequestedAt, policeEta, sedationFailed, sedationBonus, patientId
+        case policeRequestedAt, policeEta, sedationFailed, sedationBonus, patientId, careGiven, careBonus
     }
 
     init(from decoder: Decoder) throws {
@@ -258,6 +258,8 @@ extension Incident: Codable {
         sedationFailed = c.take(.sedationFailed, false)
         sedationBonus = c.take(.sedationBonus, 0)
         patientId = c.take(.patientId, "")
+        careGiven = c.take(.careGiven, [])
+        careBonus = c.take(.careBonus, 0)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -312,6 +314,8 @@ extension Incident: Codable {
         try c.encode(sedationFailed, forKey: .sedationFailed)
         try c.encode(sedationBonus, forKey: .sedationBonus)
         try c.encode(patientId, forKey: .patientId)
+        try c.encode(careGiven, forKey: .careGiven)
+        try c.encode(careBonus, forKey: .careBonus)
     }
 }
 
@@ -326,6 +330,7 @@ extension GameState: Codable {
         case nurses, nurseApplicants, secondments, lastShiftHour, handoverDue, handoverChecked, fortnightRent, loans
         case monitors, manager, managerMode, approvals, managerFeed, spendThisFortnight
         case guardSpendLimit, guardAskHire, guardAskPurchase, guardHeadcount, playerControl, themeIndex, returns, field
+        case cupboard, serviceDone, careGear, travelAid, fatigueCut, serviceNote
     }
 
     init(from decoder: Decoder) throws {
@@ -395,6 +400,12 @@ extension GameState: Codable {
         themeIndex = c.take(.themeIndex, 0)
         returns = c.take(.returns, [])
         field = c.take(.field, FieldState())
+        cupboard = c.take(.cupboard, [:])
+        serviceDone = c.take(.serviceDone, [])
+        careGear = c.take(.careGear, 0)
+        travelAid = c.take(.travelAid, 0)
+        fatigueCut = c.take(.fatigueCut, 0)
+        serviceNote = c.take(.serviceNote, "")
     }
 
     func encode(to encoder: Encoder) throws {
@@ -464,5 +475,11 @@ extension GameState: Codable {
         try c.encode(themeIndex, forKey: .themeIndex)
         try c.encode(returns, forKey: .returns)
         try c.encode(field, forKey: .field)
+        try c.encode(cupboard, forKey: .cupboard)
+        try c.encode(serviceDone, forKey: .serviceDone)
+        try c.encode(careGear, forKey: .careGear)
+        try c.encode(travelAid, forKey: .travelAid)
+        try c.encode(fatigueCut, forKey: .fatigueCut)
+        try c.encode(serviceNote, forKey: .serviceNote)
     }
 }

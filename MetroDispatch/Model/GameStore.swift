@@ -1105,7 +1105,8 @@ final class GameStore: NSObject, ObservableObject {
                 roadworks: state.field.roadUntil > state.simSeconds,
                 standby: state.field.standby
             )
-            let mps = min(state.vehicles[index].topKmh / 3.6, average * boost * tired * worn * pace) * conditions
+            let aid = 1 + min(0.12, state.travelAid)
+            let mps = min(state.vehicles[index].topKmh / 3.6, average * boost * tired * worn * pace) * conditions * aid
             if state.vehicles[index].fuel <= 0 {
                 let incidentId = state.vehicles[index].incidentId
                 state.vehicles[index].status = .outfuel
@@ -1309,7 +1310,8 @@ final class GameStore: NSObject, ObservableObject {
             let hour = Int(state.simSeconds / 3600) % 24
             let conditions = FieldRules.fatigueMultiplier(weather: state.field.weather, hour: hour)
             if simDelta > 0 {
-                state.crew[index].fatigue = min(100, state.crew[index].fatigue + 0.03 * hard * conditions * min(1, simDelta / 20))
+                let relief = max(0.75, 1 - state.fatigueCut)
+                state.crew[index].fatigue = min(100, state.crew[index].fatigue + 0.03 * hard * conditions * relief * min(1, simDelta / 20))
             }
             guard state.simSeconds >= state.crew[index].shiftEndsAt else { continue }
             if let unit, unit.status.committed {

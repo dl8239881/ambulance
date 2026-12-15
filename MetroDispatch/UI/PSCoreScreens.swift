@@ -292,7 +292,7 @@ struct ReportsScreen: View {
 }
 
 enum ToolRoute: Hashable {
-    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet, watch
+    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet, watch, service
 }
 
 struct ToolsScreen: View {
@@ -309,6 +309,7 @@ struct ToolsScreen: View {
                     }
                 }
                 Section("Modules") {
+                    NavigationLink("Service", value: ToolRoute.service)
                     NavigationLink("Staff", value: ToolRoute.staff)
                     NavigationLink("Fleet & buildings", value: ToolRoute.budget)
                     NavigationLink("Fleet board", value: ToolRoute.fleet)
@@ -346,6 +347,7 @@ struct ToolsScreen: View {
                 case .crew: CrewPanel()
                 case .fleet: FleetBoard()
                 case .watch: WatchScreen()
+                case .service: ServiceScreen()
                 }
             }
         }
@@ -530,6 +532,16 @@ struct IncidentDetailSheet: View {
                             LabeledContent("Beds", value: "\(hospital.occupied) of \(hospital.beds)\(hospital.diversion ? " · diversion" : "")")
                         }
                         LabeledContent("Elapsed", value: "\(Int(waited / 60)) min · target \(Int(call.priority.targetMinutes))")
+                    }
+                    Section("Care") {
+                        ForEach(ServiceCatalog.treatments) { item in
+                            let stock = game.state.cupboard[item.key, default: 0]
+                            let given = call.careGiven.contains(item.id)
+                            Button(given ? "\(item.title) given" : "\(item.title) · \(stock) in cupboard") {
+                                game.giveCare(call.id, item.id)
+                            }
+                            .disabled(given || stock == 0)
+                        }
                     }
                     if FieldRules.dfesEligible(call.type) {
                         Section("DFES") {

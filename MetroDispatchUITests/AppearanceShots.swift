@@ -18,6 +18,7 @@ final class AppearanceShots: XCTestCase {
                 if button.waitForExistence(timeout: 4) { button.tap() }
                 save(app, "\(tab.lowercased())-\(suffix)", dir)
             }
+            open(app, "Service", shot: "service-\(suffix)", dir: dir)
             open(app, "Settings", shot: "settings-\(suffix)", dir: dir)
             open(app, "Staff", shot: "staff-\(suffix)", dir: dir)
             open(app, "Roster", shot: "roster-\(suffix)", dir: dir)

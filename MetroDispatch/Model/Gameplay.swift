@@ -439,7 +439,7 @@ extension GameStore {
             state.incidents[index].outcome = "deceased"
             return
         }
-        let skill = averageSkill(for: state.incidents[index].unitId) + state.incidents[index].sedationBonus
+        let skill = averageSkill(for: state.incidents[index].unitId) + state.incidents[index].sedationBonus + state.incidents[index].careBonus + state.careGear
         let response = state.incidents[index].responseMinutes ?? state.incidents[index].priority.targetMinutes + 10
         let grade = OutcomeScorer.grade(
             responseMinutes: response,
