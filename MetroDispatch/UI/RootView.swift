@@ -4,44 +4,48 @@ struct RootView: View {
     @EnvironmentObject private var game: GameStore
     @State private var tab = Desk.dispatch
 
+    private var pending: Int {
+        game.state.incidents.filter { $0.status == .pending }.count
+    }
+
     var body: some View {
         let _ = game.revision
-        ZStack(alignment: .bottom) {
-            ConsoleColor.bg.ignoresSafeArea()
+        Group {
             if game.carMode, game.state.place != nil {
-                VehicleDisplay()
-            } else {
-                Group {
-                    switch tab {
-                    case .dispatch: DispatchHome()
-                    case .radio: RadioLogScreen()
-                    case .search: SearchScreen()
-                    case .reports: ReportsScreen()
-                    case .tools: ToolsScreen()
-                    case .fleet: FleetBoard()
-                    }
+                NavigationStack {
+                    VehicleDisplay()
+                        .navigationTitle("Vehicle")
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Close") { game.toggleCar() }
+                            }
+                        }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                CommandTabBar(tab: $tab, badge: game.state.incidents.filter { $0.status == .pending }.count)
+            } else if #available(iOS 18, *) {
+                AppleTabBar(tab: $tab, pending: pending)
+            } else {
+                LegacyTabBar(tab: $tab, pending: pending)
             }
         }
-        .preferredColorScheme(.dark)
+        .tint(ThemeStore.palette.accent)
         .onAppear { ThemeStore.index = game.themeIndex }
         .onChange(of: game.themeIndex) { value in
             ThemeStore.index = value
         }
         .sheet(item: sheetBinding) { sheet in
-            sheetView(sheet)
-                .environmentObject(game)
-                .glassGroup()
-                .commandCard()
-                .onAppear {
-                    if sheet == .funding || sheet == .handover { game.pauseForOverlay(true) }
-                }
-                .onDisappear {
-                    if sheet == .handover && game.state.handoverDue { game.skipHandover() }
-                    game.pauseForOverlay(false)
-                }
+            NavigationStack {
+                sheetView(sheet)
+            }
+            .environmentObject(game)
+            .presentationDragIndicator(.visible)
+            .presentationDetents(sheet == .detail || sheet == .create ? [.medium, .large] : [.large])
+            .onAppear {
+                if sheet == .funding || sheet == .handover { game.pauseForOverlay(true) }
+            }
+            .onDisappear {
+                if sheet == .handover && game.state.handoverDue { game.skipHandover() }
+                game.pauseForOverlay(false)
+            }
         }
     }
 
@@ -70,6 +74,48 @@ struct RootView: View {
         case .detail: IncidentDetailSheet(callId: game.selectedCallId ?? "")
         case .funding: FundingReportSheet()
         case .handover: HandoverSheet()
+        }
+    }
+}
+
+@available(iOS 18, *)
+private struct AppleTabBar: View {
+    @Binding var tab: Desk
+    var pending: Int
+
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab("Dispatch", systemImage: "map", value: Desk.dispatch) {
+                DispatchHome()
+            }
+            .badge(pending)
+            Tab("Radio", systemImage: "antenna.radiowaves.left.and.right", value: Desk.radio) {
+                RadioLogScreen()
+            }
+            Tab("Search", systemImage: "magnifyingglass", value: Desk.search) {
+                SearchScreen()
+            }
+            Tab("Reports", systemImage: "doc.text", value: Desk.reports) {
+                ReportsScreen()
+            }
+            Tab("Tools", systemImage: "square.grid.2x2", value: Desk.tools) {
+                ToolsScreen()
+            }
+        }
+    }
+}
+
+private struct LegacyTabBar: View {
+    @Binding var tab: Desk
+    var pending: Int
+
+    var body: some View {
+        TabView(selection: $tab) {
+            DispatchHome().tabItem { Label("Dispatch", systemImage: "map") }.tag(Desk.dispatch).badge(pending)
+            RadioLogScreen().tabItem { Label("Radio", systemImage: "antenna.radiowaves.left.and.right") }.tag(Desk.radio)
+            SearchScreen().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(Desk.search)
+            ReportsScreen().tabItem { Label("Reports", systemImage: "doc.text") }.tag(Desk.reports)
+            ToolsScreen().tabItem { Label("Tools", systemImage: "square.grid.2x2") }.tag(Desk.tools)
         }
     }
 }

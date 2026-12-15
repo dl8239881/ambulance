@@ -46,68 +46,46 @@ struct DispatchHome: View {
 
     var body: some View {
         let open = game.state.incidents.filter { $0.status.isOpen }
-        let critical = open.filter { $0.priority == .p1 || $0.emergency == true }.count
-        let active = open.filter { $0.status != .pending }.count
-        let available = game.state.vehicles.filter { $0.status == .available }.count
-        VStack(spacing: 0) {
-            BrandBar()
-            HStack {
-                stat("\(critical)", "Incidents", ConsoleColor.danger)
-                stat("\(available)", "Available", ConsoleColor.ok)
-                stat("\(active)", "Active", ConsoleColor.amber)
-                stat("\(open.count)", "Calls", .white)
-            }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
-            HStack(spacing: 8) {
-                chip("Critical", ConsoleColor.danger)
-                chip("Non-critical", ConsoleColor.ok)
-                Text("Live")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(ConsoleColor.muted)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(open.count) incidents")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("Last refreshed: \(GameClock.text(game.state.simSeconds).prefix(5))")
-                        .font(.system(size: 10))
-                        .foregroundColor(ConsoleColor.muted)
+        NavigationStack {
+            List {
+                Section {
+                    MapBoard()
+                        .frame(height: 280)
+                        .listRowInsets(EdgeInsets())
+                        .overlay(alignment: .topLeading) {
+                            Picker("Map", selection: Binding(get: { game.mapFocus }, set: { game.mapFocus = $0; game.poke() })) {
+                                ForEach(MapFocus.allCases) { focus in
+                                    Text(focus.label).tag(focus)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .padding(8)
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            VStack(spacing: 8) {
+                                Button { game.zoom(by: 0.55) } label: { Image(systemName: "plus.magnifyingglass") }
+                                Button { game.zoom(by: 1.7) } label: { Image(systemName: "minus.magnifyingglass") }
+                                Button {
+                                    game.zoom(by: 1)
+                                    game.cameraCenter = game.state.place?.coordinate ?? Geraldton.coordinate
+                                    game.cameraToken += 1
+                                    game.poke()
+                                } label: { Image(systemName: "location.fill") }
+                            }
+                            .buttonStyle(.bordered)
+                            .padding(12)
+                        }
                 }
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-            CallQueueStrip()
-            ZStack(alignment: .topLeading) {
-                MapBoard()
-                VStack {
-                    HStack(spacing: 6) {
-                        ForEach(MapFocus.allCases) { focus in
-                            Button(focus.label) { game.mapFocus = focus; game.poke() }
-                                .font(.system(size: 12, weight: .semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(game.mapFocus == focus ? ConsoleColor.danger.opacity(0.85) : Color.black.opacity(0.55)))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.12)))
+                if !game.state.queue.isEmpty {
+                    Section("Waiting calls") {
+                        ForEach(Array(game.state.queue.reversed())) { call in
+                            Button("Answer \(call.type)") {
+                                game.answerCall(id: call.id, type: call.type, priority: call.priority, emergency: ClinicalRules.needsPolice(type: call.type), address: call.address)
+                            }
                         }
                     }
-                    .padding(8)
-                    Spacer()
                 }
-                VStack(spacing: 8) {
-                    zoomButton("plus.magnifyingglass") { game.zoom(by: 0.55) }
-                    zoomButton("minus.magnifyingglass") { game.zoom(by: 1.7) }
-                    zoomButton("location.fill") { game.zoom(by: 1); game.cameraCenter = game.state.place?.coordinate ?? Geraldton.coordinate; game.cameraToken += 1; game.poke() }
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.55)))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(8)
-            }
-            .frame(height: 250)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .padding(.horizontal, 8)
-            ScrollView {
-                VStack(spacing: 10) {
+                Section {
                     ForEach(open) { call in
                         Button {
                             game.selectCall(call.id)
@@ -115,49 +93,23 @@ struct DispatchHome: View {
                         } label: {
                             IncidentRow(call: call, assigned: game.state.vehicles.filter { $0.incidentId == call.id }.count)
                         }
-                        .buttonStyle(.plain)
                     }
-                    Button("New incident") { game.createOpen = true }
-                        .font(.system(size: 15, weight: .bold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Capsule().fill(ConsoleColor.amber))
-                        .foregroundColor(.black)
-                        .padding(.top, 4)
+                } header: {
+                    Text("Incidents")
+                } footer: {
+                    Text("MOTOSOL · St John WA · AES-256")
                 }
-                .padding(12)
-                .padding(.bottom, 88)
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Dispatch")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New incident", systemImage: "plus") { game.createOpen = true }
+                }
             }
         }
     }
-
-    private func stat(_ value: String, _ label: String, _ tint: Color) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.system(size: 28, weight: .bold, design: .rounded)).foregroundColor(tint)
-            Text(label.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundColor(ConsoleColor.muted)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func chip(_ title: String, _ tint: Color) -> some View {
-        Text(title)
-            .font(.system(size: 12, weight: .bold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(tint.opacity(0.18)))
-            .foregroundColor(tint)
-    }
-
-    private func zoomButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 36, height: 36)
-                .foregroundColor(.white)
-        }
-        .buttonStyle(.plain)
-    }
 }
-
 struct IncidentRow: View {
     var call: Incident
     var assigned: Int
@@ -201,48 +153,40 @@ struct IncidentRow: View {
 
 struct RadioLogScreen: View {
     @EnvironmentObject private var game: GameStore
+    @State private var phrase = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Radio Log")
-                .font(.system(size: 34, weight: .bold))
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-            Text("Radio Log — \(game.state.radio.count) transmissions · Auto-logged · Permanent record")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.black)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(ConsoleColor.amber)
-                .padding(.horizontal, 12)
-            HStack(spacing: 12) {
-                PTTButton()
-                PanicButton()
-                Spacer()
+        NavigationStack {
+            List(game.state.radio) { line in
+                let parts = RadioVoice.split(line.text)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(parts.sender).font(.headline)
+                        Spacer()
+                        Text(GameClock.text(line.time)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(parts.body).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
-            .padding(.horizontal, 16)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(game.state.radio) { line in
-                        let parts = RadioVoice.split(line.text)
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(GameClock.text(line.time))
-                                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                .foregroundColor(ConsoleColor.muted)
-                                .frame(width: 72, alignment: .leading)
-                            Text(parts.sender)
-                                .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                                .foregroundColor(ConsoleColor.danger)
-                                .frame(width: 78, alignment: .leading)
-                            Text(parts.body)
-                                .font(.system(size: 14))
-                                .lineLimit(2)
+            .navigationTitle("Radio")
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    TextField("Transmission", text: $phrase)
+                        .textFieldStyle(.roundedBorder)
+                    HStack {
+                        PTTButton()
+                        Button("Send") {
+                            game.ptt(phrase)
+                            phrase = ""
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(phrase.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Spacer()
+                        PanicButton()
                     }
                 }
-                .padding(16)
-                .padding(.bottom, 88)
+                .padding()
+                .background(.ultraThinMaterial)
             }
         }
     }
@@ -263,11 +207,6 @@ enum RadioVoice {
                 return (token, rest.isEmpty ? trimmed : String(rest))
             }
         }
-        if let range = trimmed.range(of: "MEDIC ") {
-            let after = trimmed[range.upperBound...]
-            let number = after.split(separator: " ").first.map(String.init) ?? "31"
-            return ("STJ \(number)", trimmed)
-        }
         return ("DISPATCH", trimmed)
     }
 }
@@ -276,67 +215,24 @@ struct SearchScreen: View {
     @EnvironmentObject private var game: GameStore
     @State private var query = ""
     @State private var filter = "All"
-
     private let filters = ["All", "Patients", "Hospitals", "Fleet"]
 
     var body: some View {
-        let rows = filtered
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Search")
-                .font(.system(size: 34, weight: .bold))
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-            Text("Patient & Hospital Registry")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.black)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(ConsoleColor.amber)
-                .padding(.horizontal, 12)
-            TextField("Search person, vehicle rego, licence, or landmark", text: $query)
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
-                .padding(.horizontal, 12)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(filters, id: \.self) { item in
-                        Button(item) { filter = item }
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(filter == item ? ConsoleColor.danger : Color.white.opacity(0.06)))
-                    }
+        NavigationStack {
+            List(Array(filtered.prefix(80))) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.name).font(.headline)
+                    Text(row.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
-                .padding(.horizontal, 12)
             }
-            Text("REGISTRY — \(rows.count)")
-                .font(.system(size: 12, weight: .heavy))
-                .tracking(0.8)
-                .foregroundColor(ConsoleColor.muted)
-                .padding(.horizontal, 16)
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(rows.prefix(80)) { row in
-                        HStack(spacing: 10) {
-                            Text(String(row.name.prefix(1)))
-                                .font(.system(size: 16, weight: .bold))
-                                .frame(width: 36, height: 36)
-                                .background(Circle().fill(avatar(row.tint)))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.name).font(.system(size: 16, weight: .semibold))
-                                Text(row.detail).font(.system(size: 12)).foregroundColor(ConsoleColor.muted).lineLimit(1)
-                            }
-                            Spacer()
-                            Text(row.kind)
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(avatar(row.tint))
-                        }
-                        .padding(10)
-                        .commandCard()
+            .navigationTitle("Search")
+            .searchable(text: $query, prompt: "Patient, hospital, or fleet")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker("Kind", selection: $filter) {
+                        ForEach(filters, id: \.self) { Text($0) }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 88)
             }
         }
         .onAppear { game.loadRegistryIfNeeded() }
@@ -346,20 +242,14 @@ struct SearchScreen: View {
         game.registry.filter { row in
             let kindOK: Bool
             switch filter {
-            case "Patients": kindOK = row.kind == "Patient"
+            case "Patients": kindOK = row.kind == "Patient" || row.kind == "Person"
             case "Hospitals": kindOK = row.kind == "Hospital"
-            case "Fleet": kindOK = row.kind == "Fleet"
+            case "Fleet": kindOK = row.kind == "Fleet" || row.kind == "Vehicle"
             default: kindOK = true
             }
             let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let textOK = text.isEmpty || row.name.lowercased().contains(text) || row.detail.lowercased().contains(text)
-            return kindOK && textOK
+            return kindOK && (text.isEmpty || row.name.lowercased().contains(text) || row.detail.lowercased().contains(text))
         }
-    }
-
-    private func avatar(_ index: Int) -> Color {
-        let colors: [Color] = [ConsoleColor.amber, ConsoleColor.unitBlue, ConsoleColor.ok, ConsoleColor.danger, Color(red: 0.7, green: 0.45, blue: 1)]
-        return colors[abs(index) % colors.count].opacity(0.85)
     }
 }
 
@@ -367,79 +257,26 @@ struct ReportsScreen: View {
     @EnvironmentObject private var game: GameStore
 
     var body: some View {
-        let rows = game.state.incidents
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Reports")
-                .font(.system(size: 34, weight: .bold))
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-            Text("Event Reporting — Create reports and log incidents")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.black)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(ConsoleColor.amber)
-                .padding(.horizontal, 12)
-            Text("QUICK ACTIONS")
-                .font(.system(size: 12, weight: .heavy))
-                .tracking(0.8)
-                .foregroundColor(ConsoleColor.muted)
-                .padding(.horizontal, 16)
-            HStack(spacing: 8) {
-                action("staroflife.fill", "Incident") { game.createOpen = true }
-                action("waveform.path.ecg", "Care record") { openFirst() }
-                action("cross.case.fill", "Transport") { transportFirst() }
-                action("exclamationmark.triangle.fill", "Triage") { openFirst() }
-            }
-            .padding(.horizontal, 12)
-            Text("RECENT ACTIVITY")
-                .font(.system(size: 12, weight: .heavy))
-                .tracking(0.8)
-                .foregroundColor(ConsoleColor.muted)
-                .padding(.horizontal, 16)
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(rows.prefix(30)) { call in
+        NavigationStack {
+            List {
+                Section("Actions") {
+                    Button("New incident", systemImage: "staroflife.fill") { game.createOpen = true }
+                    Button("Open current incident", systemImage: "waveform.path.ecg") { openFirst() }
+                    Button("Transport", systemImage: "cross.case.fill") { transportFirst() }
+                }
+                Section("Recent") {
+                    ForEach(game.state.incidents.prefix(40)) { call in
                         Button {
                             game.selectCall(call.id)
                             game.detailOpen = true
                         } label: {
-                            HStack {
-                                Circle().fill(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true)).frame(width: 10, height: 10)
-                                VStack(alignment: .leading) {
-                                    Text(call.type).font(.system(size: 16, weight: .semibold))
-                                    Text(GameClock.meridian(call.openedAt)).font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
-                                }
-                                Spacer()
-                                Text(call.status == .pending ? "Pending" : "Dispatched")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Capsule().fill(ConsoleColor.danger.opacity(0.2)))
-                                    .foregroundColor(ConsoleColor.danger)
-                            }
-                            .padding(12)
-                            .commandCard()
+                            LabeledContent(call.type, value: call.status.label)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 88)
             }
+            .navigationTitle("Reports")
         }
-    }
-
-    private func action(_ symbol: String, _ title: String, run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundColor(ConsoleColor.amber)
-                Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: 74)
-            .commandCard()
-        }
-        .buttonStyle(.plain)
     }
 
     private func openFirst() {
@@ -454,14 +291,12 @@ struct ReportsScreen: View {
     private func transportFirst() {
         if let call = game.state.incidents.first(where: { $0.status == .onscene }) {
             game.chooseTransport(call: call.id, yes: true)
-        } else {
-            openFirst()
         }
     }
 }
 
 enum ToolRoute: Hashable {
-    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew
+    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet
 }
 
 struct ToolsScreen: View {
@@ -469,184 +304,38 @@ struct ToolsScreen: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("PSCore EMS Tools")
-                            .font(.system(size: 32, weight: .bold))
-                        Spacer()
-                        Image(systemName: "lock.fill").foregroundColor(ConsoleColor.amber)
+            List {
+                Section("Role") {
+                    Picker("Desk role", selection: Binding(get: { game.deskRole }, set: { game.deskRole = $0; game.poke() })) {
+                        ForEach(DeskRole.allCases) { role in
+                            Text(role.title).tag(role)
+                        }
                     }
-                    Text("Your role determines which modules are available on this terminal.")
-                        .foregroundColor(ConsoleColor.muted)
-                    ForEach(DeskRole.allCases) { role in
-                        Button { game.deskRole = role; game.poke() } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: role.symbol)
-                                    .frame(width: 36, height: 36)
-                                    .background(Circle().fill(role.tint.opacity(0.2)))
-                                    .foregroundColor(role.tint)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(role.title).font(.system(size: 16, weight: .bold))
-                                    Text(role.detail).font(.system(size: 12)).foregroundColor(ConsoleColor.muted).lineLimit(2)
-                                }
-                                Spacer()
-                                Image(systemName: game.deskRole == role ? "largecircle.fill.circle" : "circle")
-                                    .foregroundColor(game.deskRole == role ? ConsoleColor.amber : ConsoleColor.muted)
-                            }
-                            .padding(12)
-                            .commandCard()
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Text("Modules available  21")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(ConsoleColor.danger)
-                    Text("SETTINGS")
-                        .font(.system(size: 12, weight: .heavy))
-                        .tracking(0.8)
-                        .foregroundColor(ConsoleColor.muted)
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Generate Speed")
-                            Spacer()
-                            Text("\(Int(game.generateSeconds))s").foregroundColor(ConsoleColor.amber)
-                        }
-                        Slider(value: Binding(get: { game.generateSeconds }, set: { game.generateSeconds = $0; game.poke() }), in: 1...15, step: 1).tint(ConsoleColor.amber)
-                        Toggle("System Notifications", isOn: Binding(
-                            get: { game.alertsOn },
-                            set: { on in
-                                if on { game.enableAlerts() } else { game.alertsOn = false; game.poke() }
-                            }
-                        )).tint(ConsoleColor.amber)
-                        Text("Region").font(.system(size: 13, weight: .semibold)).foregroundColor(ConsoleColor.muted)
-                        HStack {
-                            ForEach(ServiceRegion.allCases) { region in
-                                Button(region.label) { game.setRegion(region) }
-                                    .font(.system(size: 11, weight: .bold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .background(Capsule().fill(game.region == region ? region.tint.opacity(0.3) : Color.white.opacity(0.05)))
-                            }
-                        }
-                        NavigationLink(value: ToolRoute.settings) {
-                            HStack {
-                                Image(systemName: "paintpalette.fill").foregroundColor(ConsoleColor.amber)
-                                Text("Appearance")
-                                Spacer()
-                                Text("\(EMSCopy.themes[game.themeIndex % EMSCopy.themes.count]) · 75 themes")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(ConsoleColor.muted)
-                                    .lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(12)
-                    .commandCard()
-                    NavigationLink(value: ToolRoute.protocols) {
-                        HStack {
-                            Image(systemName: "books.vertical.fill").foregroundColor(ConsoleColor.danger)
-                            Text("Protocol Library").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.staff) {
-                        HStack {
-                            Image(systemName: "person.2.fill").foregroundColor(ConsoleColor.amber)
-                            Text("Staff").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.budget) {
-                        HStack {
-                            Image(systemName: "dollarsign.circle.fill").foregroundColor(ConsoleColor.ok)
-                            Text("Fleet & buildings").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.manager) {
-                        HStack {
-                            Image(systemName: "person.crop.circle.badge.checkmark").foregroundColor(ConsoleColor.amber)
-                            Text("Operations manager").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.roster) {
-                        HStack {
-                            Image(systemName: "calendar").foregroundColor(ConsoleColor.amber)
-                            Text("Roster").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.monitor) {
-                        HStack {
-                            Image(systemName: "heart.text.square").foregroundColor(ConsoleColor.ok)
-                            Text("Monitoring").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.crew) {
-                        HStack {
-                            Image(systemName: "person.3.fill").foregroundColor(ConsoleColor.amber)
-                            Text("Crew board").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.coroner) {
-                        HStack {
-                            Image(systemName: "doc.text.fill").foregroundColor(ConsoleColor.muted)
-                            Text("Coroner").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(value: ToolRoute.settings) {
-                        HStack {
-                            Image(systemName: "gearshape.fill").foregroundColor(ConsoleColor.amber)
-                            Text("Settings").font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(ConsoleColor.muted)
-                        }
-                        .padding(12)
-                        .commandCard()
-                    }
-                    .buttonStyle(.plain)
                 }
-                .padding(16)
-                .padding(.bottom, 96)
+                Section("Modules") {
+                    NavigationLink("Staff", value: ToolRoute.staff)
+                    NavigationLink("Fleet & buildings", value: ToolRoute.budget)
+                    NavigationLink("Fleet board", value: ToolRoute.fleet)
+                    NavigationLink("Roster", value: ToolRoute.roster)
+                    NavigationLink("Operations manager", value: ToolRoute.manager)
+                    NavigationLink("Monitoring", value: ToolRoute.monitor)
+                    NavigationLink("Coroner", value: ToolRoute.coroner)
+                    NavigationLink("Crew", value: ToolRoute.crew)
+                    NavigationLink("Protocols", value: ToolRoute.protocols)
+                    NavigationLink("Settings", value: ToolRoute.settings)
+                }
+                Section("Board") {
+                    LabeledContent("Balance", value: GameClock.money(game.state.money))
+                    LabeledContent("Next grant", value: game.fundingCountdown)
+                    Button("New incident", systemImage: "plus") { game.createOpen = true }
+                }
+                Section {
+                    Text("MOTOSOL · St John WA · AES-256")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .navigationTitle("Tools")
             .navigationDestination(for: ToolRoute.self) { route in
                 switch route {
                 case .settings: SettingsScreen()
@@ -658,6 +347,7 @@ struct ToolsScreen: View {
                 case .roster: RosterScreen()
                 case .monitor: MonitorScreen()
                 case .crew: CrewPanel()
+                case .fleet: FleetBoard()
                 }
             }
         }
@@ -669,111 +359,70 @@ struct SettingsScreen: View {
     @State private var confirmNewShift = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("SERVICE AREA")
-                    .font(.system(size: 12, weight: .heavy))
-                    .tracking(0.8)
-                    .foregroundColor(ConsoleColor.muted)
-                VStack(spacing: 0) {
-                    regionRow("mappin.and.ellipse", "Service Region", "Western Australia", ConsoleColor.amber) {
-                        game.cameraCenter = Geraldton.coordinate
-                        game.cameraMeters = 9000
-                        game.cameraToken += 1
-                        if !game.state.started { game.quick("Geraldton, Western Australia") }
-                        game.poke()
+        Form {
+            Section("Service area") {
+                LabeledContent("Service", value: "St John WA")
+                LabeledContent("Region", value: "Western Australia")
+                Picker("Desk", selection: Binding(get: { game.region }, set: { game.setRegion($0) })) {
+                    ForEach(ServiceRegion.allCases) { region in
+                        Text(region.label).tag(region)
                     }
-                    regionRow("cross.case.fill", "Ambulance", "St John WA", ConsoleColor.ok) { game.setRegion(.geraldton) }
-                    regionRow("mappin.and.ellipse", "Desk", game.region.label, ConsoleColor.amber) { game.setRegion(game.region == .geraldton && game.state.midwestOpen ? .midwest : .geraldton) }
                 }
-                .commandCard()
-                Text("Changing region recenters the map and rebuilds local facilities.")
-                    .font(.system(size: 13))
-                    .foregroundColor(ConsoleColor.muted)
-                section("AUDIO")
-                VStack {
-                    Toggle("Enable Sounds", isOn: Binding(get: { game.soundOn }, set: { _ in game.toggleSound() })).tint(ConsoleColor.amber)
-                    Toggle("Incident alert sounds", isOn: Binding(get: { game.alertSounds }, set: { game.alertSounds = $0; game.poke() })).tint(ConsoleColor.amber)
+                Button("Centre on Geraldton") {
+                    game.cameraCenter = Geraldton.coordinate
+                    game.cameraMeters = 9000
+                    game.cameraToken += 1
+                    if !game.state.started { game.quick("Geraldton, Western Australia") }
+                    game.poke()
                 }
-                .padding(12)
-                .commandCard()
-                section("NOTIFICATIONS")
-                VStack {
-                    Toggle("Push notifications", isOn: Binding(
-                        get: { game.alertsOn },
-                        set: { on in if on { game.enableAlerts() } else { game.alertsOn = false; game.poke() } }
-                    )).tint(ConsoleColor.amber)
-                    Toggle("Auto-archive resolved incidents", isOn: Binding(get: { game.autoArchive }, set: { game.autoArchive = $0; game.poke() })).tint(ConsoleColor.amber)
-                }
-                .padding(12)
-                .commandCard()
-                section("OPERATIONS")
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Next grant \(game.fundingCountdown). Consoles \(game.state.consoleSeats). Balance \(GameClock.money(game.state.money)).")
-                        .foregroundColor(ConsoleColor.muted)
-                    HStack {
-                        speed(0, "Pause")
-                        speed(1, "1×")
-                        speed(2, "2×")
-                        speed(4, "4×")
-                    }
-                    HStack {
-                        Button("Save") { game.save() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
-                        Button("Load") { _ = game.load() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
-                        Button("New shift") { confirmNewShift = true }.buttonStyle(.bordered).tint(ConsoleColor.danger)
-                            .confirmationDialog("Start a new shift? The saved shift on this device is replaced.", isPresented: $confirmNewShift, titleVisibility: .visible) {
-                                Button("New shift", role: .destructive) { game.newGame() }
-                                Button("Cancel", role: .cancel) {}
-                            }
-                        Button(game.carMode ? "Close board" : "Vehicle display") { game.toggleCar() }.buttonStyle(.bordered).tint(ConsoleColor.amber)
-                    }
-                    Picker("Map", selection: Binding(get: { game.mapStyle }, set: { game.setMapStyle($0) })) {
-                        ForEach(BoardMapStyle.allCases) { style in Text(style.label).tag(style) }
-                    }
-                    .pickerStyle(.segmented)
-                    Button(ThemeCatalog.palette(for: game.themeIndex).name) {
-                        game.setTheme((game.themeIndex + 1) % 75)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(ConsoleColor.amber)
-                }
-                .padding(12)
-                .commandCard()
             }
-            .padding(16)
+            Section("Audio") {
+                Toggle("Enable Sounds", isOn: Binding(get: { game.soundOn }, set: { _ in game.toggleSound() }))
+                Toggle("Incident alert sounds", isOn: Binding(get: { game.alertSounds }, set: { game.alertSounds = $0; game.poke() }))
+            }
+            Section("Notifications") {
+                Toggle("Notifications", isOn: Binding(
+                    get: { game.alertsOn },
+                    set: { on in if on { game.enableAlerts() } else { game.alertsOn = false; game.poke() } }
+                ))
+                Toggle("Auto-archive resolved incidents", isOn: Binding(get: { game.autoArchive }, set: { game.autoArchive = $0; game.poke() }))
+            }
+            Section("OPERATIONS") {
+                LabeledContent("Balance", value: GameClock.money(game.state.money))
+                LabeledContent("Next grant", value: game.fundingCountdown)
+                LabeledContent("Consoles", value: "\(game.state.consoleSeats)")
+                Picker("Speed", selection: Binding(get: { game.state.speed }, set: { game.setSpeed($0) })) {
+                    Text("Pause").tag(0)
+                    Text("1×").tag(1)
+                    Text("2×").tag(2)
+                    Text("4×").tag(4)
+                }
+                Stepper("Call pace \(Int(game.generateSeconds))s", value: Binding(get: { game.generateSeconds }, set: { game.generateSeconds = $0; game.poke() }), in: 1...15, step: 1)
+                Picker("Map", selection: Binding(get: { game.mapStyle }, set: { game.setMapStyle($0) })) {
+                    ForEach(BoardMapStyle.allCases) { style in Text(style.label).tag(style) }
+                }
+                Picker("Accent", selection: Binding(get: { game.themeIndex }, set: { game.setTheme($0) })) {
+                    ForEach(0..<75, id: \.self) { index in
+                        Text(ThemeCatalog.palette(for: index).name).tag(index)
+                    }
+                }
+                Button("Save") { game.save() }
+                Button("Load") { _ = game.load() }
+                Button("New shift", role: .destructive) { confirmNewShift = true }
+                Button(game.carMode ? "Close vehicle display" : "Vehicle display") { game.toggleCar() }
+            }
+            Section {
+                Text("MOTOSOL · St John WA · AES-256")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func section(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 12, weight: .heavy))
-            .tracking(0.8)
-            .foregroundColor(ConsoleColor.muted)
-    }
-
-    private func regionRow(_ symbol: String, _ title: String, _ value: String, _ tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Image(systemName: symbol).foregroundColor(tint).frame(width: 24)
-                Text(title)
-                Spacer()
-                Text(value).foregroundColor(ConsoleColor.amber)
-                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundColor(ConsoleColor.muted)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
+        .navigationBarTitleDisplayMode(.large)
+        .confirmationDialog("Start a new shift? The saved shift on this device is replaced.", isPresented: $confirmNewShift, titleVisibility: .visible) {
+            Button("New shift", role: .destructive) { game.newGame() }
+            Button("Cancel", role: .cancel) {}
         }
-        .buttonStyle(.plain)
-    }
-
-    private func speed(_ value: Int, _ title: String) -> some View {
-        Button(title) { game.setSpeed(value) }
-            .font(.system(size: 13, weight: .bold))
-            .frame(maxWidth: .infinity, minHeight: 36)
-            .background(Capsule().fill(game.state.speed == value ? ConsoleColor.amber : Color.white.opacity(0.06)))
-            .foregroundColor(game.state.speed == value ? .black : .white)
     }
 }
 

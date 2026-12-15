@@ -44,19 +44,19 @@ enum ThemeCatalog {
 }
 
 enum ConsoleColor {
-    static var bg: Color { ThemeStore.palette.bg }
-    static var panel: Color { ThemeStore.palette.card }
-    static var card: Color { ThemeStore.palette.card }
-    static var line: Color { Color.white.opacity(0.16) }
+    static var bg: Color { Color(.systemGroupedBackground) }
+    static var panel: Color { Color(.secondarySystemGroupedBackground) }
+    static var card: Color { Color(.secondarySystemGroupedBackground) }
+    static var line: Color { Color(.separator) }
     static var amber: Color { ThemeStore.palette.accent }
     static var accent: Color { ThemeStore.palette.accent }
     static var gold: Color { ThemeStore.palette.accent }
-    static var gloss: Color { Color.white.opacity(0.82) }
-    static var teal: Color { ThemeStore.palette.ok }
-    static var muted: Color { Color.white.opacity(0.56) }
-    static var danger: Color { Color(red: 0.96, green: 0.27, blue: 0.30) }
-    static var ok: Color { Color(red: 0.18, green: 0.78, blue: 0.44) }
-    static var unitBlue: Color { ThemeStore.palette.accent }
+    static var gloss: Color { Color.primary.opacity(0.8) }
+    static var teal: Color { Color(.systemGreen) }
+    static var muted: Color { Color.secondary }
+    static var danger: Color { Color(.systemRed) }
+    static var ok: Color { Color(.systemGreen) }
+    static var unitBlue: Color { Color(.systemBlue) }
 
     static func priority(_ priority: Priority) -> Color {
         switch priority {
@@ -113,7 +113,7 @@ private struct GlassGroup: ViewModifier {
 
 extension View {
     func commandCard() -> some View {
-        modifier(SurfaceGlass())
+        background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     func keyGlass() -> some View {

@@ -63,6 +63,21 @@ targets:
         CODE_SIGNING_ALLOWED: YES
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
+  PSCoreEMSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: MetroDispatchUITests
+    dependencies:
+      - target: PSCoreEMS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.pscore.ems.uitests
+        PRODUCT_NAME: PSCoreEMSUITests
+        CODE_SIGNING_ALLOWED: YES
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
   PSCoreWidget:
     type: app-extension
     platform: iOS
@@ -95,10 +110,12 @@ schemes:
       targets:
         PSCoreEMS: all
         PSCoreEMSTests: [test]
+        PSCoreEMSUITests: [test]
     test:
       config: Debug
       targets:
         - PSCoreEMSTests
+        - PSCoreEMSUITests
     run:
       config: Debug
     archive:

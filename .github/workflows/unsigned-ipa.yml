@@ -58,6 +58,27 @@ jobs:
           mkdir -p "$PWD/Payload"
           cp -R "$APP" "$PWD/Payload/"
           zip -qry "$PWD/PSCoreEMS-unsigned.ipa" Payload
+      - name: Capture tab screenshots
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pscore-shots "$PWD/shots"
+          DEVICE="$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')"
+          xcodebuild test \
+            -project PSCoreEMS.xcodeproj \
+            -scheme PSCoreEMS \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -only-testing:PSCoreEMSUITests \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM=""
+          cp -R /tmp/pscore-shots/. "$PWD/shots/" || true
+          ls -la "$PWD/shots" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PSCoreEMS-screenshots
+          path: shots
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: PSCoreEMS-unsigned-ipa

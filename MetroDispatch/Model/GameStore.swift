@@ -74,18 +74,49 @@ final class GameStore: NSObject, ObservableObject {
         let display = CADisplayLink(target: self, selector: #selector(onFrame(_:)))
         display.add(to: .main, forMode: .common)
         link = display
+        if CommandLine.arguments.contains("-ui-preview") {
+            seedPreview()
+        }
         DispatchQueue.main.async { [weak self] in
             self?.openRegion()
         }
     }
 
     func openRegion() {
+        if CommandLine.arguments.contains("-ui-preview"), state.started { return }
         cameraCenter = Geraldton.coordinate
         cameraMeters = 9000
         cameraToken += 1
         if bootResume != nil, load() { return }
         guard !state.started else { return }
         quick("Geraldton, Western Australia")
+    }
+
+    private func seedPreview() {
+        let place = Coordinate(latitude: -28.7786, longitude: 114.6146)
+        state.place = Place(name: "Geraldton", label: "Geraldton, Western Australia", coordinate: place)
+        state.started = true
+        state.money = 500_000
+        state.simSeconds = 8 * 3600
+        state.stations = [Station(id: "st", name: "Geraldton", coordinate: place)]
+        state.hospitals = [Hospital(id: "gh", name: "Geraldton Hospital", coordinate: Coordinate(latitude: -28.77, longitude: 114.62))]
+        state.vehicles = [Vehicle(
+            id: "u1", callsign: "STJ 31", kind: .ambulance, stationId: "st", coordinate: place,
+            heading: 0, status: .available, code: 2, fuel: 90, condition: 95, odometerKm: 1200,
+            upgrade: 1, incidentId: nil, route: nil, progress: 0, speedKmh: 0, holdUntil: 0,
+            mealQueued: false, routeToken: 0
+        )]
+        state.incidents = [Incident(
+            id: "job", number: "STJ-2026-8401", priority: .p1, type: "Chest pain", coordinate: place,
+            address: "Marine Terrace, Geraldton", poiId: "p", patientName: "Avery Brooks", patientAge: 54,
+            patientSex: "female", transcript: "Central chest pain.", caller: "Casey", needsTransport: true,
+            transportChosen: nil, hospitalId: nil, hospitalName: nil, status: .pending, unitId: nil,
+            openedAt: state.simSeconds, assignedAt: nil, responseMinutes: nil, sceneSeconds: 60, revenue: 0,
+            linkedId: nil, closedAt: nil, transported: false, patientId: "pat-preview"
+        )]
+        state.radio = [RadioLine(id: 1, time: state.simSeconds, text: "DISPATCH chest pain, Marine Terrace.", kind: "rx")]
+        themeIndex = state.themeIndex
+        ThemeStore.index = themeIndex
     }
 
     func poke() {
