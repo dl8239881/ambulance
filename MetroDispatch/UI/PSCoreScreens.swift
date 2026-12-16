@@ -165,6 +165,11 @@ struct RadioLogScreen: View {
                 }
             }
             .navigationTitle("Radio")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink("Channels") { RadioDeskScreen() }
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
                     TextField("Transmission", text: $phrase)
@@ -292,7 +297,7 @@ struct ReportsScreen: View {
 }
 
 enum ToolRoute: Hashable {
-    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet, watch, service
+    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet, watch, service, advancements, themes
 }
 
 struct ToolsScreen: View {
@@ -310,6 +315,8 @@ struct ToolsScreen: View {
                 }
                 Section("Modules") {
                     NavigationLink("Service", value: ToolRoute.service)
+                    NavigationLink("Advancements", value: ToolRoute.advancements)
+                    NavigationLink("Themes", value: ToolRoute.themes)
                     NavigationLink("Staff", value: ToolRoute.staff)
                     NavigationLink("Fleet & buildings", value: ToolRoute.budget)
                     NavigationLink("Fleet board", value: ToolRoute.fleet)
@@ -348,6 +355,8 @@ struct ToolsScreen: View {
                 case .fleet: FleetBoard()
                 case .watch: WatchScreen()
                 case .service: ServiceScreen()
+                case .advancements: AdvancementScreen()
+                case .themes: ThemeScreen()
                 }
             }
         }
@@ -402,7 +411,7 @@ struct SettingsScreen: View {
                     ForEach(BoardMapStyle.allCases) { style in Text(style.label).tag(style) }
                 }
                 Picker("Accent", selection: Binding(get: { game.themeIndex }, set: { game.setTheme($0) })) {
-                    ForEach(0..<75, id: \.self) { index in
+                    ForEach(0..<EMSCopy.themes.count, id: \.self) { index in
                         Text(ThemeCatalog.palette(for: index).name).tag(index)
                     }
                 }

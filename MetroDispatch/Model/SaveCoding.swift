@@ -331,6 +331,8 @@ extension GameState: Codable {
         case monitors, manager, managerMode, approvals, managerFeed, spendThisFortnight
         case guardSpendLimit, guardAskHire, guardAskPurchase, guardHeadcount, playerControl, themeIndex, returns, field
         case cupboard, serviceDone, careGear, travelAid, fatigueCut, serviceNote
+        case perks, radioChannel, scanPlan, radioVolume, radioSquelch, textStep, hapticLevel
+        case unitStatusCode, statusSpeed, extraCalls, repeatersUp, blackspotsDown, priorityChannel
     }
 
     init(from decoder: Decoder) throws {
@@ -406,6 +408,19 @@ extension GameState: Codable {
         travelAid = c.take(.travelAid, 0)
         fatigueCut = c.take(.fatigueCut, 0)
         serviceNote = c.take(.serviceNote, "")
+        perks = c.take(.perks, [:])
+        radioChannel = c.take(.radioChannel, "dispatch")
+        scanPlan = c.take(.scanPlan, "")
+        radioVolume = c.take(.radioVolume, 1)
+        radioSquelch = c.take(.radioSquelch, 0)
+        textStep = c.take(.textStep, 3)
+        hapticLevel = c.take(.hapticLevel, 1)
+        unitStatusCode = c.take(.unitStatusCode, "")
+        statusSpeed = c.take(.statusSpeed, 1)
+        extraCalls = c.take(.extraCalls, [])
+        repeatersUp = c.take(.repeatersUp, [])
+        blackspotsDown = c.take(.blackspotsDown, [])
+        priorityChannel = c.take(.priorityChannel, "dispatch")
     }
 
     func encode(to encoder: Encoder) throws {
@@ -481,5 +496,18 @@ extension GameState: Codable {
         try c.encode(travelAid, forKey: .travelAid)
         try c.encode(fatigueCut, forKey: .fatigueCut)
         try c.encode(serviceNote, forKey: .serviceNote)
+        try c.encode(perks, forKey: .perks)
+        try c.encode(radioChannel, forKey: .radioChannel)
+        try c.encode(scanPlan, forKey: .scanPlan)
+        try c.encode(radioVolume, forKey: .radioVolume)
+        try c.encode(radioSquelch, forKey: .radioSquelch)
+        try c.encode(textStep, forKey: .textStep)
+        try c.encode(hapticLevel, forKey: .hapticLevel)
+        try c.encode(unitStatusCode, forKey: .unitStatusCode)
+        try c.encode(statusSpeed, forKey: .statusSpeed)
+        try c.encode(extraCalls, forKey: .extraCalls)
+        try c.encode(repeatersUp, forKey: .repeatersUp)
+        try c.encode(blackspotsDown, forKey: .blackspotsDown)
+        try c.encode(priorityChannel, forKey: .priorityChannel)
     }
 }

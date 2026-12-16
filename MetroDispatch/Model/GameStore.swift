@@ -434,7 +434,8 @@ final class GameStore: NSObject, ObservableObject {
     }
 
     func setTheme(_ index: Int) {
-        let wrapped = ((index % 75) + 75) % 75
+        let count = EMSCopy.themes.count
+        let wrapped = ((index % count) + count) % count
         themeIndex = wrapped
         state.themeIndex = wrapped
         ThemeStore.index = wrapped
@@ -1106,7 +1107,7 @@ final class GameStore: NSObject, ObservableObject {
                 standby: state.field.standby
             )
             let aid = 1 + min(0.12, state.travelAid)
-            let mps = min(state.vehicles[index].topKmh / 3.6, average * boost * tired * worn * pace) * conditions * aid
+            let mps = min(state.vehicles[index].topKmh / 3.6, average * boost * tired * worn * pace) * conditions * aid * max(0.7, state.statusSpeed)
             if state.vehicles[index].fuel <= 0 {
                 let incidentId = state.vehicles[index].incidentId
                 state.vehicles[index].status = .outfuel

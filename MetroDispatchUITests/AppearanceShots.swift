@@ -18,6 +18,14 @@ final class AppearanceShots: XCTestCase {
                 if button.waitForExistence(timeout: 4) { button.tap() }
                 save(app, "\(tab.lowercased())-\(suffix)", dir)
             }
+            if app.buttons["Channels"].waitForExistence(timeout: 3) {
+                app.buttons["Channels"].tap()
+                save(app, "radio-desk-\(suffix)", dir)
+                let back = app.navigationBars.buttons["Radio"]
+                if back.waitForExistence(timeout: 2) { back.tap() }
+            }
+            open(app, "Advancements", shot: "advancements-\(suffix)", dir: dir)
+            open(app, "Themes", shot: "themes-\(suffix)", dir: dir)
             open(app, "Service", shot: "service-\(suffix)", dir: dir)
             open(app, "Settings", shot: "settings-\(suffix)", dir: dir)
             open(app, "Staff", shot: "staff-\(suffix)", dir: dir)

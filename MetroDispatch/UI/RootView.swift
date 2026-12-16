@@ -48,6 +48,18 @@ struct RootView: View {
             }
         }
         .tint(ConsoleColor.readableAccent)
+        .dynamicTypeSize(textSize)
+    }
+
+    private var textSize: DynamicTypeSize {
+        switch game.state.textStep {
+        case 0: return .xSmall
+        case 1: return .small
+        case 2: return .medium
+        case 3: return .large
+        case 4: return .xLarge
+        default: return .xxLarge
+        }
     }
 
     private var sheetBinding: Binding<DeskSheet?> {

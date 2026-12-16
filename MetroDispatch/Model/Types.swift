@@ -549,6 +549,19 @@ struct GameState: Hashable {
     var travelAid: Double = 0
     var fatigueCut: Double = 0
     var serviceNote: String = ""
+    var perks: [String: Double] = [:]
+    var radioChannel: String = "dispatch"
+    var scanPlan: String = ""
+    var radioVolume: Double = 1
+    var radioSquelch: Double = 0
+    var textStep: Int = 3
+    var hapticLevel: Int = 1
+    var unitStatusCode: String = ""
+    var statusSpeed: Double = 1
+    var extraCalls: [String] = []
+    var repeatersUp: [String] = []
+    var blackspotsDown: [String] = []
+    var priorityChannel: String = "dispatch"
 
     static func fresh() -> GameState {
         let start = 7.0 * 3600

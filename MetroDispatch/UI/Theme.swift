@@ -18,7 +18,8 @@ enum ThemeStore {
 
 enum ThemeCatalog {
     static func palette(for index: Int) -> ThemePalette {
-        let wrapped = ((index % 75) + 75) % 75
+        let count = max(1, EMSCopy.themes.count)
+        let wrapped = ((index % count) + count) % count
         let name = EMSCopy.themes[wrapped]
         if wrapped == 0 {
             return ThemePalette(
@@ -31,7 +32,7 @@ enum ThemeCatalog {
                 glass: Color(red: 0.96, green: 0.66, blue: 0.16)
             )
         }
-        let hue = Double(wrapped) / 75
+        let hue = Double(wrapped) / Double(count)
         return ThemePalette(
             name: name,
             bg: Color(hue: hue, saturation: 0.45, brightness: 0.08),

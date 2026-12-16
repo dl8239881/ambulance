@@ -4,9 +4,12 @@ import UIKit
 enum Haptics {
     static var enabled = true
 
+    static var level = 1
+
     static func tap(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
-        guard enabled else { return }
-        let generator = UIImpactFeedbackGenerator(style: style)
+        guard enabled, level > 0 else { return }
+        let used: UIImpactFeedbackGenerator.FeedbackStyle = level >= 3 ? .heavy : (level == 2 ? .medium : style)
+        let generator = UIImpactFeedbackGenerator(style: used)
         generator.prepare()
         generator.impactOccurred()
     }

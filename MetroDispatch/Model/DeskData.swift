@@ -40,9 +40,9 @@ enum EMSCopy {
 
     static let themes: [String] = {
         var names = ["Night City"]
-        let extra = ["Amber Watch", "Harbour", "Range", "Station", "Night Shift", "Blackwater", "Gold Mile", "Signal", "West End"]
+        let extra = ["Amber Watch", "Harbour", "Range", "Station", "Night Shift", "Blackwater", "Gold Mile", "Signal", "West End", "Champion Bay", "Mullewa", "Dongara", "Northampton", "Kalbarri", "Greenough", "Abrolhos", "Chapman", "Irwin", "Yuna", "Nabawa"]
         var index = 0
-        while names.count < 75 {
+        while names.count < 115 {
             names.append("\(extra[index % extra.count]) \(names.count)")
             index += 1
         }
