@@ -18,6 +18,9 @@ final class AppearanceShots: XCTestCase {
                 if button.waitForExistence(timeout: 4) { button.tap() }
                 save(app, "\(tab.lowercased())-\(suffix)", dir)
             }
+            if app.tabBars.buttons["Radio"].waitForExistence(timeout: 3) {
+                app.tabBars.buttons["Radio"].tap()
+            }
             if app.buttons["Channels"].waitForExistence(timeout: 3) {
                 app.buttons["Channels"].tap()
                 save(app, "radio-desk-\(suffix)", dir)
