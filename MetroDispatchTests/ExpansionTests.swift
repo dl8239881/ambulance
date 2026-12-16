@@ -38,29 +38,29 @@ final class ExpansionFlowTests: XCTestCase {
     }
 
     private func fingerprint(_ game: GameStore) -> String {
-        [
-            String(game.state.money),
-            game.state.radioChannel,
-            game.state.scanPlan,
-            String(game.state.radioVolume),
-            String(game.state.radioSquelch),
-            game.state.unitStatusCode,
-            String(game.state.statusSpeed),
-            String(game.state.textStep),
-            String(game.state.hapticLevel),
-            game.state.priorityChannel,
-            String(game.state.themeIndex),
-            game.state.blackspotsDown.joined(separator: ","),
-            game.state.repeatersUp.joined(separator: ","),
-            String(game.state.extraCalls.count),
-            String(game.state.hospitals.count),
-            String(Int(game.state.crew[0].skill)),
-            String(game.state.cupboard.count),
-            String(game.state.careGear),
-            String(game.state.travelAid),
-            String(game.state.perks.count),
-            game.state.field.weather
-        ].joined(separator: "|")
+        var parts: [String] = []
+        parts.append(String(game.state.money))
+        parts.append(game.state.radioChannel)
+        parts.append(game.state.scanPlan)
+        parts.append(String(game.state.radioVolume))
+        parts.append(String(game.state.radioSquelch))
+        parts.append(game.state.unitStatusCode)
+        parts.append(String(game.state.statusSpeed))
+        parts.append(String(game.state.textStep))
+        parts.append(String(game.state.hapticLevel))
+        parts.append(game.state.priorityChannel)
+        parts.append(String(game.state.themeIndex))
+        parts.append(game.state.blackspotsDown.joined(separator: ","))
+        parts.append(game.state.repeatersUp.joined(separator: ","))
+        parts.append(String(game.state.extraCalls.count))
+        parts.append(String(game.state.hospitals.count))
+        parts.append(String(Int(game.state.crew[0].skill)))
+        parts.append(String(game.state.cupboard.count))
+        parts.append(String(game.state.careGear))
+        parts.append(String(game.state.travelAid))
+        parts.append(String(game.state.perks.count))
+        parts.append(game.state.field.weather)
+        return parts.joined(separator: "|")
     }
 
     func testEveryExpansionChangesTheDesk() {
