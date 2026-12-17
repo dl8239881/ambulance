@@ -128,9 +128,9 @@ struct IncidentRow: View {
             HStack {
                 Text(call.number).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text(EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
-                    .font(.caption)
-                    .foregroundStyle(EMSCopy.priorityTint(call.priority, emergency: call.emergency == true))
+                Text(call.fatal ? "FATAL" : EMSCopy.priorityName(call.priority, emergency: call.emergency == true))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(call.fatal ? Color.red : EMSCopy.priorityTint(call.priority, emergency: call.emergency == true))
             }
             Text(call.type).font(.headline).foregroundStyle(.primary)
             Text(call.address).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -271,7 +271,7 @@ struct ReportsScreen: View {
                             game.selectCall(call.id)
                             game.detailOpen = true
                         } label: {
-                            LabeledContent(call.type, value: call.status.label)
+                            LabeledContent(call.fatal ? "FATAL · \(call.type)" : call.type, value: call.status.label)
                         }
                     }
                 }
@@ -297,7 +297,7 @@ struct ReportsScreen: View {
 }
 
 enum ToolRoute: Hashable {
-    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet, watch, service, advancements, themes
+    case settings, protocols, staff, budget, coroner, manager, roster, monitor, crew, fleet, watch, service, themes
 }
 
 struct ToolsScreen: View {
@@ -315,7 +315,6 @@ struct ToolsScreen: View {
                 }
                 Section("Modules") {
                     NavigationLink("Service", value: ToolRoute.service)
-                    NavigationLink("Advancements", value: ToolRoute.advancements)
                     NavigationLink("Themes", value: ToolRoute.themes)
                     NavigationLink("Staff", value: ToolRoute.staff)
                     NavigationLink("Fleet & buildings", value: ToolRoute.budget)
@@ -355,7 +354,6 @@ struct ToolsScreen: View {
                 case .fleet: FleetBoard()
                 case .watch: WatchScreen()
                 case .service: ServiceScreen()
-                case .advancements: AdvancementScreen()
                 case .themes: ThemeScreen()
                 }
             }
@@ -525,6 +523,11 @@ struct IncidentDetailSheet: View {
                 let waited = max(0, game.state.simSeconds - call.openedAt)
                 Form {
                     Section(call.number) {
+                        if call.fatal {
+                            Text("FATAL")
+                                .font(.headline)
+                                .foregroundStyle(.red)
+                        }
                         LabeledContent("Call type", value: call.type)
                         LabeledContent("Protocol", value: EMSCopy.pathway(call.type))
                         LabeledContent("Patients", value: "\(call.patientCount)")
@@ -552,7 +555,7 @@ struct IncidentDetailSheet: View {
                             .disabled(given || stock == 0)
                         }
                     }
-                    if FieldRules.dfesEligible(call.type) {
+                    if FieldRules.dfesEligible(call.type) || call.fatal {
                         Section("DFES") {
                             Button(game.state.field.dfesCalls.contains(call.id) ? "DFES requested" : "Request DFES") {
                                 game.requestDFES(call.id)
@@ -577,7 +580,7 @@ struct IncidentDetailSheet: View {
                             }
                         }
                     }
-                    if ClinicalRules.needsPolice(type: call.type) || call.suicidal || call.violent {
+                    if ClinicalRules.needsPolice(type: call.type) || call.suicidal || call.violent || call.fatal {
                         Section("Scene safety") {
                             Button("Request Police Assist") { game.requestPoliceAssist(call.id) }
                             Button("Stage Nearby") { game.stageNearby(call.id) }

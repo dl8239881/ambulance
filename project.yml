@@ -89,11 +89,14 @@ targets:
       - path: MetroDispatch/Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.pscore.ems.widget
+        PRODUCT_BUNDLE_IDENTIFIER: app.pscore.ems.widgets
         INFOPLIST_FILE: MetroDispatch/Widgets/Info.plist
         PRODUCT_NAME: PSCoreWidget
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/Frameworks"

@@ -57,6 +57,14 @@ jobs:
           rm -rf "$PWD/Payload"
           mkdir -p "$PWD/Payload"
           cp -R "$APP" "$PWD/Payload/"
+          PLUGINS="$PWD/Payload/PSCoreEMS.app/PlugIns"
+          mkdir -p "$PLUGINS"
+          if ! find "$PLUGINS" -name '*.appex' -type d | grep -q .; then
+            APPEX="$(find "$PWD/build/PSCoreEMS.xcarchive" "$PWD/build" -name '*.appex' -type d 2>/dev/null | head -1)"
+            test -n "$APPEX"
+            cp -R "$APPEX" "$PLUGINS/"
+          fi
+          test -n "$(find "$PWD/Payload/PSCoreEMS.app/PlugIns" -name '*.appex' -type d | head -1)"
           zip -qry "$PWD/PSCoreEMS-unsigned.ipa" Payload
       - name: Capture tab screenshots
         continue-on-error: true

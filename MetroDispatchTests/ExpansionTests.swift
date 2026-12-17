@@ -4,13 +4,13 @@ import XCTest
 final class ExpansionCatalogTests: XCTestCase {
     func testFiveHundredNinetyDistinctAdvancements() {
         let items = ExpansionCatalog.all
-        XCTAssertEqual(items.count, 590)
-        XCTAssertEqual(Set(items.map(\.id)).count, 590)
+        XCTAssertEqual(items.count, 470)
+        XCTAssertEqual(Set(items.map(\.id)).count, 470)
         XCTAssertEqual(ExpansionCatalog.channels.count, 8)
         XCTAssertEqual(ExpansionCatalog.canned.count, 100)
         XCTAssertEqual(ExpansionCatalog.blackspots.count, 40)
-        XCTAssertEqual(ExpansionCatalog.research.count, 120)
         XCTAssertEqual(ExpansionCatalog.presentations.count, 60)
+        XCTAssertFalse(items.contains { $0.kind == "research" })
         XCTAssertEqual(EMSCopy.themes.count, 115)
     }
 }
@@ -71,19 +71,10 @@ final class ExpansionFlowTests: XCTestCase {
             XCTAssertNotEqual(before, fingerprint(game), item.id)
             XCTAssertEqual(game.state.perks[item.id], item.magnitude, item.id)
         }
-        XCTAssertEqual(game.state.perks.count, 590)
+        XCTAssertEqual(game.state.perks.count, 470)
         XCTAssertGreaterThan(game.state.hospitals.count, 1)
         XCTAssertGreaterThan(game.state.crew[0].skill, 72)
         XCTAssertFalse(game.state.extraCalls.isEmpty)
-    }
-
-    func testResearchIsGated() {
-        let game = desk()
-        game.performExpansion("research-airway-1")
-        XCTAssertNil(game.state.perks["research-airway-1"])
-        game.performExpansion("research-airway-0")
-        game.performExpansion("research-airway-1")
-        XCTAssertNotNil(game.state.perks["research-airway-1"])
     }
 
     func testBlackspotAndRepeaterChangeRadioCheck() {

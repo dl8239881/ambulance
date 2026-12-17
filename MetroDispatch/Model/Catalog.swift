@@ -48,7 +48,13 @@ enum Catalog {
         CallTemplate(type: "Behavioural crisis", priority: .p3, transport: 0.4, sceneSeconds: 90, line: "Very distressed, talking, and not injured. A friend is with them."),
         CallTemplate(type: "Minor injury", priority: .p4, transport: 0.25, sceneSeconds: 60, line: "A twisted ankle after a stumble. They can speak normally."),
         CallTemplate(type: "Unwell, non-urgent", priority: .p4, transport: 0.35, sceneSeconds: 70, line: "Fever and weakness for two days. They are awake and drinking."),
-        CallTemplate(type: "Lift assist", priority: .p4, transport: 0.15, sceneSeconds: 50, line: "A person has slipped to the floor, unhurt, and needs help up.")
+        CallTemplate(type: "Lift assist", priority: .p4, transport: 0.15, sceneSeconds: 50, line: "A person has slipped to the floor, unhurt, and needs help up."),
+        CallTemplate(type: "Fatal road crash", priority: .p1, transport: 0, sceneSeconds: 180, line: "A driver is not breathing after a high-speed crash. Bystanders cannot find a pulse."),
+        CallTemplate(type: "Fatal drowning", priority: .p1, transport: 0, sceneSeconds: 160, line: "Pulled from the water at the foreshore. Not breathing."),
+        CallTemplate(type: "Non-survivable cardiac arrest", priority: .p1, transport: 0, sceneSeconds: 150, line: "Unresponsive for a long time. No signs of life."),
+        CallTemplate(type: "Deceased on arrival", priority: .p1, transport: 0, sceneSeconds: 140, line: "The caller found the person cold and not breathing."),
+        CallTemplate(type: "Fatal industrial incident", priority: .p1, transport: 0, sceneSeconds: 170, line: "A worker is trapped and not breathing after machinery failed."),
+        CallTemplate(type: "Fatal farm incident", priority: .p1, transport: 0, sceneSeconds: 170, line: "A person is not breathing after a farm vehicle rollover.")
     ]
 
     static func revenue(priority: Priority, transported: Bool) -> Double {

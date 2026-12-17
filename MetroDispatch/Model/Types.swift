@@ -335,6 +335,7 @@ struct Incident: Identifiable, Hashable {
     var patientId: String = ""
     var careGiven: [String] = []
     var careBonus: Double = 0
+    var fatal: Bool = false
 }
 
 struct CoronerEvent: Codable, Hashable, Identifiable {

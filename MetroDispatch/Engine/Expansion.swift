@@ -87,20 +87,6 @@ enum ExpansionCatalog {
         row("sel-\(index)", "Selcall \(2100 + index)", "Identity \(2100 + index) on the Geraldton net.", "Selcall", "selcall", 0, Double(2100 + index), "sel-\(2100 + index)")
     }
 
-    static let research: [ExpansionItem] = {
-        let branches = ["airway", "trauma", "cardiac", "paediatric", "fleet", "stations", "radio", "community"]
-        var items: [ExpansionItem] = []
-        for (branchIndex, branch) in branches.enumerated() {
-            var previous = ""
-            for step in 0..<15 {
-                let id = "research-\(branch)-\(step)"
-                items.append(row(id, "\(branch.capitalized) \(step + 1)", "Unlocks the next \(branch) advancement.", "Research", "research", Double(800 * (step + 1)), Double(branchIndex * 20 + step + 1), branch, requires: previous))
-                previous = id
-            }
-        }
-        return items
-    }()
-
     static let presentations: [ExpansionItem] = [
         "Chest pain", "Collapse", "Short of breath", "Stroke", "Seizure", "Anaphylaxis", "Overdose", "Hypoglycaemia",
         "Fall", "Fracture", "Laceration", "Burn", "Road crash", "Motorbike crash", "Pedestrian", "Cyclist",
@@ -182,7 +168,7 @@ enum ExpansionCatalog {
     }
 
     static var all: [ExpansionItem] {
-        channels + scans + canned + blackspots + repeaters + statuses + selcalls + research
+        channels + scans + canned + blackspots + repeaters + statuses + selcalls
             + presentations + scenarios + themes + textSizes + haptics + volumes + squelchSteps
             + transfers + drills + gear + events + priorities + protocols
     }
@@ -239,9 +225,6 @@ extension GameStore {
             state.serviceNote = "Status \(item.title)."
         case "selcall":
             state.serviceNote = "Selcall \(item.title) answered."
-        case "research":
-            applyResearch(item)
-            state.serviceNote = "\(item.title) unlocked."
         case "presentation":
             state.extraCalls.append(item.id)
             openPresentation(item)
@@ -317,21 +300,6 @@ extension GameStore {
         radio(state.serviceNote, kind: "rx")
         poke()
         return state.serviceNote
-    }
-
-    private func applyResearch(_ item: ExpansionItem) {
-        switch item.key {
-        case "airway", "trauma", "cardiac", "paediatric":
-            state.careGear += 0.2
-        case "fleet":
-            state.travelAid += 0.004
-        case "stations":
-            for index in state.hospitals.indices { state.hospitals[index].beds += 1 }
-        case "radio":
-            state.radioVolume = min(1, state.radioVolume + 0.01)
-        default:
-            state.fatigueCut += 0.004
-        }
     }
 
     private func openPresentation(_ item: ExpansionItem) {

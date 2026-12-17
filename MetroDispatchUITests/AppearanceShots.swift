@@ -27,7 +27,6 @@ final class AppearanceShots: XCTestCase {
                 let back = app.navigationBars.buttons["Radio"]
                 if back.waitForExistence(timeout: 2) { back.tap() }
             }
-            open(app, "Advancements", shot: "advancements-\(suffix)", dir: dir)
             open(app, "Themes", shot: "themes-\(suffix)", dir: dir)
             open(app, "Service", shot: "service-\(suffix)", dir: dir)
             open(app, "Settings", shot: "settings-\(suffix)", dir: dir)

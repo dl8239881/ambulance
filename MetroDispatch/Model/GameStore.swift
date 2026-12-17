@@ -125,9 +125,25 @@ final class GameStore: NSObject, ObservableObject {
             patientSex: "female", transcript: "Central chest pain.", caller: "Casey", needsTransport: true,
             transportChosen: nil, hospitalId: nil, hospitalName: nil, status: .pending, unitId: nil,
             openedAt: state.simSeconds, assignedAt: nil, responseMinutes: nil, sceneSeconds: 60, revenue: 0,
-            linkedId: nil, closedAt: nil, transported: false, patientId: "pat-preview"
+            linkedId: nil, closedAt: nil,             transported: false, patientId: "pat-preview"
         )]
-        state.radio = [RadioLine(id: 1, time: state.simSeconds, text: "DISPATCH chest pain, Marine Terrace.", kind: "rx")]
+        state.incidents.insert(Incident(
+            id: "fatal", number: "STJ-2026-8402", priority: .p1, type: "Fatal road crash", coordinate: place,
+            address: "North West Coastal Highway, Geraldton", poiId: "fatal", patientName: "Riley Chen", patientAge: 34,
+            patientSex: "male", transcript: "Not breathing after a high-speed crash.", caller: "Jordan", needsTransport: false,
+            transportChosen: false, hospitalId: nil, hospitalName: nil, status: .onscene, unitId: "u1",
+            openedAt: state.simSeconds, assignedAt: state.simSeconds, responseMinutes: 6, sceneSeconds: 180, revenue: 0,
+            linkedId: nil, closedAt: nil, transported: false, deceased: true, lifeExtinctAt: state.simSeconds,
+            reportableDeath: true, coronerCaseId: "cc-preview", fatal: true, patientId: "pat-fatal"
+        ), at: 0)
+        state.coronerCases = [CoronerCase(
+            id: "cc-preview", number: "COR-8402", incidentId: "fatal", name: "Riley Chen",
+            circumstances: "Fatal road crash", location: "North West Coastal Highway, Geraldton",
+            openedAt: state.simSeconds, status: "notified", manual: true, handlerId: nil, handlerName: nil,
+            liaison: false, timeline: [CoronerEvent(id: "ev1", step: "notified", at: state.simSeconds, actor: "Dispatch")],
+            nextStepAt: state.simSeconds + 600, skippedNotify: false, crewReleased: false
+        )]
+        state.radio = [RadioLine(id: 1, time: state.simSeconds, text: "DISPATCH FATAL STJ-2026-8402. Fatal road crash. North West Coastal Highway.", kind: "tx")]
         themeIndex = state.themeIndex
         ThemeStore.index = themeIndex
     }
@@ -1435,6 +1451,9 @@ final class GameStore: NSObject, ObservableObject {
             transported: false
         )
         state.incidents.insert(incident, at: 0)
+        if FatalCalls.isFatal(incident.type) {
+            recordFatal(at: 0)
+        }
         announce = "New priority \(priority.rawValue) \(template.type) at \(poi.address)"
         alert = LiveAlert(id: state.seq, title: "\(priority.short) · \(template.type)", body: poi.address, priority: priority, until: Date().addingTimeInterval(7))
         if manual {
@@ -1443,11 +1462,10 @@ final class GameStore: NSObject, ObservableObject {
             radio("DISPATCH \(incident.number), \(EMSCopy.priorityName(priority, emergency: false)), \(template.type), \(poi.address).", kind: "rx")
         }
         if soundOn && alertSounds { RadioAudio.shared.alert(priority: priority) }
-        Haptics.notify(priority == .p1 ? .error : .warning)
+        let badge = FatalCalls.badge(priority: priority, fatal: state.incidents[0].fatal)
+        announceLive(title: "\(badge) · \(template.type)", body: poi.address)
+        Haptics.notify(priority == .p1 || state.incidents[0].fatal ? .error : .warning)
         UIAccessibility.post(notification: .announcement, argument: announce)
-        if UIApplication.shared.applicationState != .active {
-            notify(title: alert?.title ?? "New call", body: poi.address)
-        }
         updateBadge()
         publishBoard(force: true)
     }
@@ -1754,14 +1772,40 @@ final class GameStore: NSObject, ObservableObject {
         UIApplication.shared.applicationIconBadgeNumber = pending
     }
 
-    private func notify(title: String, body: String) {
-        guard alertsOn else { return }
+    func announceLive(title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .badge]) { granted, _ in
+                    guard granted else { return }
+                    DispatchQueue.main.async {
+                        self.alertsOn = true
+                        self.postLive(title: title, body: body)
+                    }
+                }
+            case .authorized, .provisional, .ephemeral:
+                DispatchQueue.main.async {
+                    guard self.alertsOn else { return }
+                    self.postLive(title: title, body: body)
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    private func postLive(title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = nil
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
         UNUserNotificationCenter.current().add(request)
+    }
+
+    private func notify(title: String, body: String) {
+        announceLive(title: title, body: body)
     }
 
     func publishBoard(force: Bool, widget: Bool = false) {
@@ -1784,8 +1828,28 @@ final class GameStore: NSObject, ObservableObject {
             lastWidgetReload = now
             WidgetCenter.shared.reloadAllTimelines()
         }
-        LiveBoard.update(title: top.title, detail: top.body, priority: top.priority, eta: top.eta)
+        LiveBoard.sync(livePayload())
         NotificationCenter.default.post(name: .metroSnapshot, object: nil)
+    }
+
+    private func livePayload() -> LivePayload? {
+        let open = state.incidents.filter { $0.status.isOpen }
+        guard let call = open.max(by: { lhs, rhs in
+            if lhs.fatal != rhs.fatal { return rhs.fatal }
+            return lhs.priority.rawValue > rhs.priority.rawValue
+        }) else { return nil }
+        let unit = state.vehicles.first { $0.id == call.unitId }
+        let who = unit.map { "\($0.callsign) · \($0.status.label)" } ?? call.status.label
+        return LivePayload(
+            incidentId: call.id,
+            incidentType: call.type,
+            address: call.address,
+            unit: who,
+            badge: FatalCalls.badge(priority: call.priority, fatal: call.fatal),
+            symbol: FatalCalls.symbol(priority: call.priority, fatal: call.fatal),
+            fatal: call.fatal,
+            startedAt: Date()
+        )
     }
 
     private func saveSilent() {

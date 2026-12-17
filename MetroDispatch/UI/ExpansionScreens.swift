@@ -63,15 +63,6 @@ struct RadioDeskScreen: View {
     }
 }
 
-struct AdvancementScreen: View {
-    var body: some View {
-        ExpansionBrowser(
-            title: "Advancements",
-            groups: ["Research", "Presentations", "Scenarios", "Protocols", "Drills", "Gear", "Events", "Transfers"]
-        )
-    }
-}
-
 struct ThemeScreen: View {
     var body: some View {
         ExpansionBrowser(title: "Themes", groups: ["Themes", "Text", "Haptics"])

@@ -1,6 +1,7 @@
 import BackgroundTasks
 import CarPlay
 import UIKit
+import UserNotifications
 
 enum DeskTasks {
     static let refresh = "app.pscore.ems.refresh"
@@ -22,6 +23,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
         AudioMix.configure()
+        UNUserNotificationCenter.current().delegate = self
         scheduleMaintenance()
         return true
     }
@@ -75,5 +77,11 @@ private final class CompletionGate {
         done = true
         lock.unlock()
         body()
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
     }
 }

@@ -208,7 +208,7 @@ extension GameStore {
     func requestDFES(_ id: String) {
         guard let index = state.incidents.firstIndex(where: { $0.id == id }) else { return }
         let call = state.incidents[index]
-        guard FieldRules.dfesEligible(call.type) else {
+        guard FieldRules.dfesEligible(call.type) || call.fatal else {
             radio("DISPATCH DFES is not required for this call.", kind: "sys")
             poke()
             return
@@ -270,12 +270,14 @@ extension GameStore {
             guard let next = FieldRules.upgraded(priority: state.queue[index].priority, waitedSeconds: waited) else { continue }
             state.queue[index].priority = next
             radio("DISPATCH waiting call upgraded to \(EMSCopy.priorityName(next, emergency: false)).", kind: "sys")
+            announceLive(title: "\(FatalCalls.badge(priority: next, fatal: false)) upgrade", body: state.queue[index].address)
         }
         for index in state.incidents.indices where state.incidents[index].status == .pending {
             let waited = state.simSeconds - state.incidents[index].openedAt
             guard let next = FieldRules.upgraded(priority: state.incidents[index].priority, waitedSeconds: waited) else { continue }
             state.incidents[index].priority = next
             radio("DISPATCH \(state.incidents[index].number) upgraded to \(EMSCopy.priorityName(next, emergency: false)).", kind: "sys")
+            announceLive(title: "\(FatalCalls.badge(priority: next, fatal: state.incidents[index].fatal)) \(state.incidents[index].number)", body: state.incidents[index].address)
         }
     }
 

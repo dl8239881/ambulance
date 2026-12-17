@@ -117,9 +117,9 @@ final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegat
                 kind: "call",
                 coordinate: cl(call.coordinate),
                 glyph: pinSymbol(call),
-                tint: priorityColor(call.priority),
-                plate: "\(call.status.label) · \(call.type)",
-                critical: call.priority == .p1,
+                tint: call.fatal ? UIColor.systemRed : priorityColor(call.priority),
+                plate: call.fatal ? "FATAL · \(call.type)" : "\(call.status.label) · \(call.type)",
+                critical: call.fatal || call.priority == .p1,
                 map: map
             )
             wanted.insert(key)
@@ -452,6 +452,7 @@ final class CADMarkerView: MKAnnotationView {
 }
 
 private func pinSymbol(_ call: Incident) -> String {
+    if call.fatal { return "cross.circle.fill" }
     if call.emergency == true || call.priority == .p1 { return "exclamationmark.triangle.fill" }
     if call.priority == .p4 { return "checkmark.circle.fill" }
     return "exclamationmark.circle.fill"

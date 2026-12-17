@@ -1,5 +1,27 @@
 import Foundation
 
+enum FatalCalls {
+    static func isFatal(_ type: String) -> Bool {
+        let text = type.lowercased()
+        return text.contains("fatal") || text.contains("deceased on arrival") || text.contains("non-survivable")
+    }
+
+    static func badge(priority: Priority, fatal: Bool) -> String {
+        if fatal { return "FATAL" }
+        switch priority {
+        case .p1: return "P1"
+        case .p2: return "P2"
+        default: return "P3"
+        }
+    }
+
+    static func symbol(priority: Priority, fatal: Bool) -> String {
+        if fatal { return "cross.circle.fill" }
+        if priority == .p1 { return "exclamationmark.triangle.fill" }
+        return "cross.case.fill"
+    }
+}
+
 extension GameStore {
     func advice(for incident: Incident) -> [UnitAdvice] {
         let rows = state.vehicles.map { unit in
@@ -518,6 +540,22 @@ extension GameStore {
         guard CoronerRules.mayBeDeceased(callType: type, roll: Double.random(in: 0...1)) else { return }
         state.incidents[index].deathSuspected = true
         radio("DISPATCH \(state.incidents[index].number). Crew assessment required before the scene is left.", kind: "rx")
+    }
+
+    func recordFatal(at index: Int) {
+        guard state.incidents.indices.contains(index) else { return }
+        state.incidents[index].fatal = true
+        state.incidents[index].priority = .p1
+        state.incidents[index].deceased = true
+        state.incidents[index].deathSuspected = false
+        state.incidents[index].lifeExtinctAt = state.simSeconds
+        state.incidents[index].reportableDeath = true
+        state.incidents[index].outcome = "deceased"
+        let call = state.incidents[index]
+        radio("DISPATCH FATAL \(call.number). \(call.type). \(call.address).", kind: "tx")
+        if call.coronerCaseId == nil {
+            openCoronerCase(index, officer: state.coronerStaff.first { $0.hired && $0.onDuty }, manual: false)
+        }
     }
 
     func confirmLifeExtinct(_ id: String) {
