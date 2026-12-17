@@ -134,7 +134,7 @@ final class GameStore: NSObject, ObservableObject {
             transportChosen: false, hospitalId: nil, hospitalName: nil, status: .onscene, unitId: "u1",
             openedAt: state.simSeconds, assignedAt: state.simSeconds, responseMinutes: 6, sceneSeconds: 180, revenue: 0,
             linkedId: nil, closedAt: nil, transported: false, deceased: true, lifeExtinctAt: state.simSeconds,
-            reportableDeath: true, coronerCaseId: "cc-preview", fatal: true, patientId: "pat-fatal"
+            reportableDeath: true, coronerCaseId: "cc-preview", patientId: "pat-fatal", fatal: true
         ), at: 0)
         state.coronerCases = [CoronerCase(
             id: "cc-preview", number: "COR-8402", incidentId: "fatal", name: "Riley Chen",
