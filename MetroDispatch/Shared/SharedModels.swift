@@ -9,13 +9,41 @@ extension Notification.Name {
 
 struct DispatchAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
-        var title: String
-        var detail: String
-        var priority: String
-        var etaSeconds: Int
+        var incidentId: String
+        var incidentType: String
+        var address: String
+        var unit: String
+        var badge: String
+        var symbol: String
+        var fatal: Bool
+        var startedAt: Date
     }
 
     var serviceName: String
+}
+
+struct LivePayload: Codable, Hashable {
+    var incidentId: String
+    var incidentType: String
+    var address: String
+    var unit: String
+    var badge: String
+    var symbol: String
+    var fatal: Bool
+    var startedAt: Date
+
+    var state: DispatchAttributes.ContentState {
+        DispatchAttributes.ContentState(
+            incidentId: incidentId,
+            incidentType: incidentType,
+            address: address,
+            unit: unit,
+            badge: badge,
+            symbol: symbol,
+            fatal: fatal,
+            startedAt: startedAt
+        )
+    }
 }
 
 struct BoardCall: Codable, Hashable {
@@ -55,7 +83,7 @@ struct BoardSnapshot: Codable, Hashable {
 }
 
 enum BoardStore {
-    static let suite = "group.app.metroambulancedispatch.game"
+    static let suite = "group.app.pscore.ems"
     static let key = "metro.board"
 
     static func write(_ snapshot: BoardSnapshot) {

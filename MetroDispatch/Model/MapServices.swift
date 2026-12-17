@@ -55,7 +55,7 @@ actor MapServices {
         if let hit = cache[key] { return hit }
         await reserve()
         let path = await Self.fetchRoute(from: from, to: to)
-        cache[key] = path
+        if !path.fallback { cache[key] = path }
         if cache.count > 80 {
             let drop = Array(cache.keys.prefix(cache.count - 60))
             for key in drop { cache.removeValue(forKey: key) }
@@ -69,7 +69,7 @@ actor MapServices {
     private func reserve() async {
         let now = Date()
         let start = max(now, reservedUntil)
-        reservedUntil = start.addingTimeInterval(1.05)
+        reservedUntil = start.addingTimeInterval(1.3)
         let wait = start.timeIntervalSince(now)
         if wait > 0 {
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
@@ -190,7 +190,7 @@ actor MapServices {
     }
 }
 
-private final class RequestHolder {
+private final class RequestHolder: @unchecked Sendable {
     var geocoder: CLGeocoder?
     var search: MKLocalSearch?
     var directions: MKDirections?

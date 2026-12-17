@@ -1,46 +1,94 @@
 name: Unsigned iOS IPA
 
-# Unsigned MetroDispatch.ipa for sideloading (appdb, Sideloadly, AltStore).
-# Runs after this repo is mirrored to GitHub. CarPlay, the App Group, and the
-# widget need a real Apple provisioning profile; this job does not sign.
+# Unsigned PSCoreEMS.ipa for sideloading (appdb, Sideloadly, AltStore).
+# CarPlay, the App Group, Live Activities, and push need a real provisioning
+# profile. This job does not sign. CODE_SIGNING_ALLOWED stays NO.
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, cursor/pscore-ems-theme-f12b]
 
 jobs:
   ipa:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Pin Xcode 26
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode_26*.app | sort | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate the Xcode project
         run: xcodegen generate
+      - name: Run economy unit tests
+        run: |
+          set -euo pipefail
+          DEVICE="$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')"
+          test -n "$DEVICE"
+          xcodebuild test \
+            -project PSCoreEMS.xcodeproj \
+            -scheme PSCoreEMS \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -only-testing:PSCoreEMSTests \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM=""
       - name: Archive without code signing
         run: |
           set -euo pipefail
           xcodebuild \
-            -project MetroDispatch.xcodeproj \
-            -scheme MetroDispatch \
+            -project PSCoreEMS.xcodeproj \
+            -scheme PSCoreEMS \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath "$PWD/build/MetroDispatch.xcarchive" \
+            -archivePath "$PWD/build/PSCoreEMS.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
             archive
-          APP="$(find "$PWD/build/MetroDispatch.xcarchive/Products/Applications" -name '*.app' -type d | head -1)"
+          APP="$(find "$PWD/build/PSCoreEMS.xcarchive/Products/Applications" -name '*.app' -type d | head -1)"
           test -n "$APP"
           rm -rf "$PWD/Payload"
           mkdir -p "$PWD/Payload"
           cp -R "$APP" "$PWD/Payload/"
-          zip -qry "$PWD/MetroDispatch-unsigned.ipa" Payload
+          PLUGINS="$PWD/Payload/PSCoreEMS.app/PlugIns"
+          mkdir -p "$PLUGINS"
+          if ! find "$PLUGINS" -name '*.appex' -type d | grep -q .; then
+            APPEX="$(find "$PWD/build/PSCoreEMS.xcarchive" "$PWD/build" -name '*.appex' -type d 2>/dev/null | head -1)"
+            test -n "$APPEX"
+            cp -R "$APPEX" "$PLUGINS/"
+          fi
+          test -n "$(find "$PWD/Payload/PSCoreEMS.app/PlugIns" -name '*.appex' -type d | head -1)"
+          zip -qry "$PWD/PSCoreEMS-unsigned.ipa" Payload
+      - name: Capture tab screenshots
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pscore-shots "$PWD/shots"
+          DEVICE="$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([A-F0-9-]+)\).*/\1/')"
+          xcodebuild test \
+            -project PSCoreEMS.xcodeproj \
+            -scheme PSCoreEMS \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -only-testing:PSCoreEMSUITests \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM=""
+          cp -R /tmp/pscore-shots/. "$PWD/shots/" || true
+          ls -la "$PWD/shots" || true
       - uses: actions/upload-artifact@v4
         with:
-          name: MetroDispatch-unsigned-ipa
-          path: MetroDispatch-unsigned.ipa
+          name: PSCoreEMS-screenshots
+          path: shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PSCoreEMS-unsigned-ipa
+          path: PSCoreEMS-unsigned.ipa
           if-no-files-found: error
